@@ -12,13 +12,17 @@ import decky
 
 from decky_compat.components import (
     COMPONENTS,
+    LEPTON14,
+    LEPTON14_BASE_APPID,
     PROTON,
+    install_lepton14,
     install_proton,
     install_turnip,
     installed,
     parse_checksum,
     pick_release,
     remove_old_proton,
+    steam_app_installed,
     target_dir,
     version_key,
 )
@@ -102,6 +106,17 @@ class Plugin:
             "error": self.errors[key],
             "busy": key in self.jobs,
             "progress": self.progress.get(key),
+            "prerequisite": self._prerequisite(component),
+        }
+
+    @staticmethod
+    def _prerequisite(component):
+        if component is not LEPTON14:
+            return None
+        return {
+            "label": "Steam's Lepton 14",
+            "installed": steam_app_installed(HOME, LEPTON14_BASE_APPID),
+            "url": f"steam://install/{LEPTON14_BASE_APPID}",
         }
 
     async def get_state(self):
@@ -226,6 +241,8 @@ class Plugin:
             staging.mkdir()
             if component is PROTON:
                 dest = await asyncio.to_thread(install_proton, archive, staging, HOME)
+            elif component is LEPTON14:
+                dest = await asyncio.to_thread(install_lepton14, archive, staging, HOME)
             else:
                 dest = await asyncio.to_thread(install_turnip, archive, staging, HOME, release["version"])
             decky.logger.info(f"installed {release['tag']} to {dest}")

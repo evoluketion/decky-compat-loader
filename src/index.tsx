@@ -28,7 +28,23 @@ import {
 const CHECK_INTERVAL_MS = 10 * 60 * 1000;
 let lastCheck = 0;
 
+const ORDER: ComponentKey[] = ["proton", "turnip", "lepton14"];
+const LABELS: Record<ComponentKey, string> = {
+  proton: "DroidDeck Proton",
+  turnip: "DroidDeck Turnip",
+  lepton14: "Lepton 14 (Armada)",
+};
+// tools Steam only picks up after a restart, and what the restart prompt says
+const RESTART_HINT: Partial<Record<ComponentKey, string>> = {
+  proton: "Steam needs to restart before it shows up in the compatibility tool list.",
+  lepton14: "Steam needs to restart before it shows up. Then set an APK's compatibility tool to Lepton 14 (Armada).",
+};
+
 const mb = (bytes: number) => `${(bytes / 1048576).toFixed(0)} MB`;
+
+// @decky/ui's SteamClient typings never import their own URL interface, so it resolves to the DOM's URL
+const executeSteamURL = (url: string) =>
+  (SteamClient.URL as unknown as { ExecuteSteamURL(url: string): void }).ExecuteSteamURL(url);
 
 // Steam only reads compatibilitytools.d at startup
 function promptSteamRestart(title: string, reason: string) {
@@ -61,7 +77,7 @@ function ComponentSection({
   progress: Progress | null;
   onState: (s: State) => void;
 }) {
-  const { latest } = state;
+  const { latest, prerequisite } = state;
   const old = state.installed.slice(1);
   const active = state.busy && progress && !["done", "cancelled", "error"].includes(progress.stage);
 
@@ -86,6 +102,17 @@ function ComponentSection({
           {latest ? `${latest.version}${latest.prerelease ? " (pre-release)" : ""}` : "Unknown"}
         </Field>
       </PanelSectionRow>
+      {prerequisite && !prerequisite.installed && (
+        <PanelSectionRow>
+          <ButtonItem
+            layout="below"
+            description={`${prerequisite.label} is not installed. ${state.label} runs on it.`}
+            onClick={() => executeSteamURL(prerequisite.url)}
+          >
+            {`Install ${prerequisite.label}`}
+          </ButtonItem>
+        </PanelSectionRow>
+      )}
       <PanelSectionRow>
         <ToggleField
           label="Allow pre-releases"
@@ -229,7 +256,7 @@ function Content() {
           </ButtonItem>
         </PanelSectionRow>
       </PanelSection>
-      {(["proton", "turnip"] as ComponentKey[]).map((key) => (
+      {ORDER.map((key) => (
         <ComponentSection key={key} state={state[key]} progress={progress[key] ?? null} onState={applyState} />
       ))}
       <PanelSection>
@@ -242,12 +269,10 @@ function Content() {
 export default definePlugin(() => {
   // toasts and prompts live here so they still fire when the panel is closed mid-install
   const onProgress = addEventListener<[ComponentKey, Progress]>("dd_progress", (key, p) => {
-    const label = key === "proton" ? "DroidDeck Proton" : "DroidDeck Turnip";
-    if (p.stage === "done" && key === "proton") {
-      promptSteamRestart(
-        `${label} installed`,
-        "Steam needs to restart before it shows up in the compatibility tool list.",
-      );
+    const label = LABELS[key];
+    const hint = RESTART_HINT[key];
+    if (p.stage === "done" && hint) {
+      promptSteamRestart(`${label} installed`, hint);
     } else if (p.stage === "done") {
       toaster.toast({
         title: `${label} installed`,
@@ -259,7 +284,7 @@ export default definePlugin(() => {
   });
 
   const onUpdate = addEventListener<[ComponentKey, string]>("dd_update_available", (key, latest) => {
-    const label = key === "proton" ? "DroidDeck Proton" : "DroidDeck Turnip";
+    const label = LABELS[key];
     toaster.toast({ title: `${label} ${latest} available`, body: "Open Decky Compat Loader to install it" });
   });
 
