@@ -1,4 +1,4 @@
-# Droid Deck Loader
+# Decky Compat Loader
 
 <img src="assets/icon.png" alt="" width="96">
 
@@ -16,7 +16,7 @@ in place so games pinned to them keep working.
 ## Build
 
     npm install
-    ./scripts/package.sh      # -> out/droid-deck-loader-v<version>.zip
+    ./scripts/package.sh      # -> out/decky-compat-loader-v<version>.zip
 
 Install the zip from Decky's Developer settings ("Install plugin from ZIP"), or copy
-`out/droid-deck-loader/` to `~/homebrew/plugins/` and restart `plugin_loader`.
+`out/decky-compat-loader/` to `~/homebrew/plugins/` and restart `plugin_loader`.

@@ -1,11 +1,11 @@
 {
-  "name": "Droid Deck Loader",
+  "name": "Decky Compat Loader",
   "author": "lcilia",
   "flags": [],
   "api_version": 1,
   "publish": {
     "tags": ["proton", "turnip", "drivers"],
     "description": "Install and update DroidDeck Proton and DroidDeck Turnip from GitHub releases.",
-    "image": "https://raw.githubusercontent.com/evoluketion/droid-deck-loader/main/assets/icon.png"
+    "image": "https://raw.githubusercontent.com/evoluketion/decky-compat-loader/main/assets/icon.png"
   }
 }

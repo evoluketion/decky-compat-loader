@@ -10,7 +10,7 @@ from pathlib import Path
 import aiohttp
 import decky
 
-from droid_deck.components import (
+from decky_compat.components import (
     COMPONENTS,
     PROTON,
     install_proton,
@@ -27,7 +27,7 @@ HOME = decky.DECKY_USER_HOME or os.path.expanduser("~")
 SETTINGS_FILE = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "settings.json"
 WORK_DIR = Path(decky.DECKY_PLUGIN_RUNTIME_DIR) / "work"
 API = "https://api.github.com/repos/{repo}/releases?per_page=30"
-HEADERS = {"Accept": "application/vnd.github+json", "User-Agent": "droid-deck-loader"}
+HEADERS = {"Accept": "application/vnd.github+json", "User-Agent": "decky-compat-loader"}
 CHUNK = 1 << 20
 CHECK_INTERVAL = 6 * 60 * 60
 TICK = 60
