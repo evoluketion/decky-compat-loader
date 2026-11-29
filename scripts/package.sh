@@ -4,11 +4,11 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 version="$(node -p 'require("./package.json").version')"
-zipname="droid-deck-loader-v${version}.zip"
+zipname="decky-compat-loader-v${version}.zip"
 npm run build
-rm -rf out && mkdir -p out/droid-deck-loader
-cp -a plugin.json package.json main.py py_modules dist out/droid-deck-loader/
-rm -f out/droid-deck-loader/dist/*.map
+rm -rf out && mkdir -p out/decky-compat-loader
+cp -a plugin.json package.json main.py py_modules dist out/decky-compat-loader/
+rm -f out/decky-compat-loader/dist/*.map
 find out -name __pycache__ -type d -prune -exec rm -rf {} +
-(cd out && zip -qr "${zipname}" droid-deck-loader)
+(cd out && zip -qr "${zipname}" decky-compat-loader)
 echo "out/${zipname}"

@@ -36,4 +36,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name }}
-        run: gh release upload "$TAG" "out/droid-deck-loader-${TAG}.zip" --clobber
+        run: gh release upload "$TAG" "out/decky-compat-loader-${TAG}.zip" --clobber

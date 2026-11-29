@@ -1,5 +1,5 @@
 {
-  "name": "droid-deck-loader",
+  "name": "decky-compat-loader",
   "version": "0.1.0",
   "type": "module",
   "scripts": {
