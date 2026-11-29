@@ -4,8 +4,8 @@
   "flags": [],
   "api_version": 1,
   "publish": {
-    "tags": ["proton", "turnip", "drivers"],
-    "description": "Install and update DroidDeck Proton and DroidDeck Turnip from GitHub releases.",
+    "tags": ["proton", "turnip", "drivers", "lepton", "android"],
+    "description": "Install and update DroidDeck Proton, DroidDeck Turnip and Lepton 14 (Armada) from GitHub releases.",
     "image": "https://raw.githubusercontent.com/evoluketion/decky-compat-loader/main/assets/icon.png"
   }
 }

@@ -1,6 +1,6 @@
 import { call } from "@decky/api";
 
-export type ComponentKey = "proton" | "turnip";
+export type ComponentKey = "proton" | "turnip" | "lepton14";
 
 export interface Release {
   tag: string;
@@ -25,6 +25,13 @@ export interface Progress {
   total: number;
 }
 
+// Something outside the plugin the component needs, such as a Steam app.
+export interface Prerequisite {
+  label: string;
+  installed: boolean;
+  url: string;
+}
+
 export interface ComponentState {
   key: ComponentKey;
   label: string;
@@ -39,6 +46,7 @@ export interface ComponentState {
   error: string | null;
   busy: boolean;
   progress: Progress | null;
+  prerequisite: Prerequisite | null;
 }
 
 export type State = Record<ComponentKey, ComponentState>;

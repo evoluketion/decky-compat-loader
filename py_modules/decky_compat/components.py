@@ -35,7 +35,19 @@ TURNIP = Component(
     asset=re.compile(r"^DD-Turnip-v.+\.zip$"),
     tag_prefix=re.compile(r"^DD-Turnip-v"),
 )
-COMPONENTS = {c.key: c for c in (PROTON, TURNIP)}
+LEPTON14 = Component(
+    key="lepton14",
+    label="Lepton 14 (Armada)",
+    repo="evoluketion/lepton14-armada",
+    asset=re.compile(r"^lepton14_armada-.+\.tar\.gz$"),
+    tag_prefix=re.compile(r"^v"),
+)
+COMPONENTS = {c.key: c for c in (PROTON, TURNIP, LEPTON14)}
+
+# Steam ties each app to the tool's internal name, so there is one folder, replaced on update.
+LEPTON14_FOLDER = "lepton14_armada"
+# The wrapper runs Steam's own Lepton 14 install.
+LEPTON14_BASE_APPID = 5181730
 
 TURNIP_FOLDER = re.compile(r"^DD\.Turnip\.v(.+)$")
 SAFE_NAME = re.compile(r"^[^/:.\x00][^/:\x00]{0,99}$")
@@ -58,7 +70,28 @@ def turnip_dir(home):
 
 
 def target_dir(component, home):
-    return proton_dir(home) if component is PROTON else turnip_dir(home)
+    return turnip_dir(home) if component is TURNIP else proton_dir(home)
+
+
+def steam_app_installed(home, appid):
+    """True when any Steam library has the app's manifest and its install folder."""
+    steamapps = Path(home) / ".local" / "share" / "Steam" / "steamapps"
+    libraries = [steamapps.parent]
+    try:
+        vdf = (steamapps / "libraryfolders.vdf").read_text(encoding="utf-8", errors="replace")
+        libraries += [Path(m) for m in re.findall(r'^\s*"path"\s*"(.*)"\s*$', vdf, re.M)]
+    except OSError:
+        pass
+    for library in libraries:
+        try:
+            manifest = (library / "steamapps" / f"appmanifest_{appid}.acf").read_text(
+                encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        match = re.search(r'^\s*"installdir"\s*"(.+)"\s*$', manifest, re.M)
+        if match and (library / "steamapps" / "common" / match.group(1)).is_dir():
+            return True
+    return False
 
 
 def _proton_version(folder):
@@ -74,7 +107,20 @@ def _proton_version(folder):
     return None
 
 
+def _lepton14_installed(home):
+    folder = proton_dir(home) / LEPTON14_FOLDER
+    if not (folder / PROTON_VDF).is_file():
+        return []
+    try:
+        version = (folder / "version").read_text(encoding="utf-8", errors="replace").strip()
+    except OSError:
+        return []
+    return [{"version": version, "name": folder.name, "path": str(folder)}] if version else []
+
+
 def installed(component, home):
+    if component is LEPTON14:
+        return _lepton14_installed(home)
     base = target_dir(component, home)
     found = []
     try:
@@ -193,6 +239,23 @@ def install_proton(archive, staging, home):
     if not SAFE_NAME.match(root.name):
         raise RuntimeError(f"Unexpected folder name: {root.name!r}")
     dest = proton_dir(home) / root.name
+    _replace(root, dest)
+    return str(dest)
+
+
+def install_lepton14(archive, staging, home):
+    with tarfile.open(archive, "r:*") as tar:
+        tar.extractall(staging, filter="data")
+    root = _single_root(staging)
+    if root.name != LEPTON14_FOLDER:
+        raise RuntimeError(f"Unexpected folder name: {root.name!r}")
+    for name in (PROTON_VDF, "toolmanifest.vdf", "version"):
+        if not (root / name).is_file():
+            raise RuntimeError(f"{name} not found in archive")
+    launcher = root / "lepton"
+    if not launcher.is_file() or not os.access(launcher, os.X_OK):
+        raise RuntimeError("lepton launcher missing or not executable in archive")
+    dest = proton_dir(home) / LEPTON14_FOLDER
     _replace(root, dest)
     return str(dest)
 
