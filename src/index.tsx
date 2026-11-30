@@ -2,7 +2,9 @@ import { addEventListener, definePlugin, removeEventListener, toaster } from "@d
 import {
   ButtonItem,
   ConfirmModal,
+  DialogButton,
   Field,
+  Focusable,
   PanelSection,
   PanelSectionRow,
   ProgressBar,
@@ -68,132 +70,155 @@ const STAGE_TEXT: Record<Progress["stage"], string> = {
   error: "Failed",
 };
 
-function ComponentSection({
+const indent = { paddingLeft: "12px", marginBottom: "8px" };
+// fixed width so every row's name button ends at the same place
+const actionButton = { width: "108px", minWidth: 0, flex: "0 0 auto", padding: "6px 8px" };
+
+// One row per component: the name opens its settings, the button beside it does the main action
+function ComponentRow({
   state,
   progress,
+  expanded,
+  onToggle,
   onState,
 }: {
   state: ComponentState;
   progress: Progress | null;
+  expanded: boolean;
+  onToggle: () => void;
   onState: (s: State) => void;
 }) {
   const { latest, prerequisite } = state;
   const old = state.installed.slice(1);
   const active = state.busy && progress && !["done", "cancelled", "error"].includes(progress.stage);
+  const needsPrerequisite = prerequisite && !prerequisite.installed;
 
   let action = "Install";
-  if (latest && state.latest_installed) action = `Reinstall ${latest.version}`;
-  else if (latest && state.current) action = `Update to ${latest.version}`;
-  else if (latest) action = `Install ${latest.version}`;
+  if (latest && state.latest_installed) action = "Reinstall";
+  else if (latest && state.current) action = "Update";
+  const pending = state.update_available && !state.latest_installed;
+
+  let status = state.current ?? "Not installed";
+  if (pending && latest) status += ` → ${latest.version}${latest.prerelease ? " (pre)" : ""}`;
+  if (state.error) status = `⚠ ${state.error}`;
+  else if (needsPrerequisite) status += ` · needs ${prerequisite.label}`;
 
   return (
-    <PanelSection title={state.label}>
+    <>
       <PanelSectionRow>
-        <Field label="Installed" bottomSeparator="none">
-          {state.current ?? "Not installed"}
-        </Field>
-      </PanelSectionRow>
-      <PanelSectionRow>
-        <Field
-          label="Latest"
-          bottomSeparator="none"
-          description={state.error ?? undefined}
-        >
-          {latest ? `${latest.version}${latest.prerelease ? " (pre-release)" : ""}` : "Unknown"}
-        </Field>
-      </PanelSectionRow>
-      {prerequisite && !prerequisite.installed && (
-        <PanelSectionRow>
-          <ButtonItem
-            layout="below"
-            description={`${prerequisite.label} is not installed. ${state.label} runs on it.`}
-            onClick={() => executeSteamURL(prerequisite.url)}
+        <Focusable style={{ display: "flex", gap: "6px", margin: "6px 0" }} flow-children="horizontal">
+          <DialogButton
+            style={{ flex: 1, minWidth: 0, padding: "6px 10px", textAlign: "left" }}
+            onClick={onToggle}
           >
-            {`Install ${prerequisite.label}`}
-          </ButtonItem>
-        </PanelSectionRow>
-      )}
-      <PanelSectionRow>
-        <ToggleField
-          label="Allow pre-releases"
-          checked={state.allow_prerelease}
-          disabled={state.busy}
-          onChange={async (value) => onState(await setAllowPrerelease(state.key, value))}
-        />
-      </PanelSectionRow>
-      {active ? (
-        <>
-          <PanelSectionRow>
-            <div style={{ width: "100%" }}>
-              <div style={{ display: "flex", justifyContent: "space-between", fontSize: "12px", marginBottom: "4px" }}>
-                <span>{STAGE_TEXT[progress!.stage]}</span>
-                {progress!.stage === "downloading" && progress!.total ? (
-                  <span>{`${mb(progress!.done)} / ${mb(progress!.total)}`}</span>
-                ) : null}
-              </div>
-              <ProgressBar
-                indeterminate={progress!.stage !== "downloading" || !progress!.total}
-                nProgress={progress!.total ? (progress!.done / progress!.total) * 100 : 0}
-              />
+            <div style={{ fontSize: "14px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+              {`${expanded ? "▾" : "▸"} ${state.label}`}
             </div>
-          </PanelSectionRow>
-          <PanelSectionRow>
-            <ButtonItem
-              layout="below"
+            <div style={{ fontSize: "11px", opacity: 0.7, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+              {status}
+            </div>
+          </DialogButton>
+          {active ? (
+            <DialogButton
+              style={actionButton}
               disabled={progress!.stage !== "downloading"}
               onClick={async () => onState(await cancelInstall(state.key))}
             >
               Cancel
-            </ButtonItem>
+            </DialogButton>
+          ) : (
+            <DialogButton
+              style={actionButton}
+              disabled={!latest || state.busy}
+              onClick={async () => onState(await install(state.key))}
+            >
+              {pending ? `${action} ●` : action}
+            </DialogButton>
+          )}
+        </Focusable>
+      </PanelSectionRow>
+      {active && (
+        <PanelSectionRow>
+          <div style={{ width: "100%" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "11px", marginBottom: "2px" }}>
+              <span>{STAGE_TEXT[progress!.stage]}</span>
+              {progress!.stage === "downloading" && progress!.total ? (
+                <span>{`${mb(progress!.done)} / ${mb(progress!.total)}`}</span>
+              ) : null}
+            </div>
+            <ProgressBar
+              indeterminate={progress!.stage !== "downloading" || !progress!.total}
+              nProgress={progress!.total ? (progress!.done / progress!.total) * 100 : 0}
+            />
+          </div>
+        </PanelSectionRow>
+      )}
+      {expanded && (
+        <div style={indent}>
+          <PanelSectionRow>
+            <Field label="Latest" bottomSeparator="none" description={latest?.size ? `Download size ${mb(latest.size)}` : undefined}>
+              {latest ? `${latest.version}${latest.prerelease ? " (pre-release)" : ""}` : "Unknown"}
+            </Field>
           </PanelSectionRow>
-        </>
-      ) : (
-        <PanelSectionRow>
-          <ButtonItem
-            layout="below"
-            disabled={!latest || state.busy}
-            description={latest?.size ? `Download size ${mb(latest.size)}` : undefined}
-            onClick={async () => onState(await install(state.key))}
-          >
-            {state.latest_installed || !state.update_available ? action : `${action} ●`}
-          </ButtonItem>
-        </PanelSectionRow>
+          <PanelSectionRow>
+            <ToggleField
+              label="Allow pre-releases"
+              bottomSeparator="none"
+              checked={state.allow_prerelease}
+              disabled={state.busy}
+              onChange={async (value) => onState(await setAllowPrerelease(state.key, value))}
+            />
+          </PanelSectionRow>
+          {needsPrerequisite && (
+            <PanelSectionRow>
+              <ButtonItem
+                layout="below"
+                bottomSeparator="none"
+                description={`${state.label} runs on it.`}
+                onClick={() => executeSteamURL(prerequisite.url)}
+              >
+                {`Install ${prerequisite.label}`}
+              </ButtonItem>
+            </PanelSectionRow>
+          )}
+          {state.key === "proton" && old.length > 0 && (
+            <PanelSectionRow>
+              <ButtonItem
+                layout="below"
+                bottomSeparator="none"
+                disabled={state.busy}
+                description={`Keeps ${state.current}, removes ${old.map((i) => i.version).join(", ")}`}
+                onClick={() =>
+                  showModal(
+                    <ConfirmModal
+                      strTitle="Remove old Proton versions?"
+                      strDescription={
+                        `This deletes ${old.map((i) => i.name).join(", ")}. ` +
+                        "Games set to one of these will need a different compatibility tool."
+                      }
+                      strOKButtonText="Remove"
+                      bDestructiveWarning
+                      onOK={async () => {
+                        const next = await removeOldVersions(state.key);
+                        onState(next);
+                        if (next[state.key].installed.length < state.installed.length) {
+                          promptSteamRestart(
+                            "Old Proton versions removed",
+                            "Steam needs to restart to drop them from the compatibility tool list.",
+                          );
+                        }
+                      }}
+                    />,
+                  )
+                }
+              >
+                {`Remove old versions (${old.length})`}
+              </ButtonItem>
+            </PanelSectionRow>
+          )}
+        </div>
       )}
-      {state.key === "proton" && old.length > 0 && (
-        <PanelSectionRow>
-          <ButtonItem
-            layout="below"
-            disabled={state.busy}
-            description={`Keeps ${state.current}, removes ${old.map((i) => i.version).join(", ")}`}
-            onClick={() =>
-              showModal(
-                <ConfirmModal
-                  strTitle="Remove old Proton versions?"
-                  strDescription={
-                    `This deletes ${old.map((i) => i.name).join(", ")}. ` +
-                    "Games set to one of these will need a different compatibility tool."
-                  }
-                  strOKButtonText="Remove"
-                  bDestructiveWarning
-                  onOK={async () => {
-                    const next = await removeOldVersions(state.key);
-                    onState(next);
-                    if (next[state.key].installed.length < state.installed.length) {
-                      promptSteamRestart(
-                        "Old Proton versions removed",
-                        "Steam needs to restart to drop them from the compatibility tool list.",
-                      );
-                    }
-                  }}
-                />,
-              )
-            }
-          >
-            {`Remove old versions (${old.length})`}
-          </ButtonItem>
-        </PanelSectionRow>
-      )}
-    </PanelSection>
+    </>
   );
 }
 
@@ -201,6 +226,7 @@ function Content() {
   const [state, setState] = useState<State | null>(null);
   const [progress, setProgress] = useState<Partial<Record<ComponentKey, Progress>>>({});
   const [checking, setChecking] = useState(false);
+  const [expanded, setExpanded] = useState<ComponentKey | null>(null);
 
   const applyState = useCallback((s: State) => {
     setState(s);
@@ -256,9 +282,18 @@ function Content() {
           </ButtonItem>
         </PanelSectionRow>
       </PanelSection>
-      {ORDER.map((key) => (
-        <ComponentSection key={key} state={state[key]} progress={progress[key] ?? null} onState={applyState} />
-      ))}
+      <PanelSection>
+        {ORDER.map((key) => (
+          <ComponentRow
+            key={key}
+            state={state[key]}
+            progress={progress[key] ?? null}
+            expanded={expanded === key}
+            onToggle={() => setExpanded((current) => (current === key ? null : key))}
+            onState={applyState}
+          />
+        ))}
+      </PanelSection>
       <PanelSection>
         <div style={{ textAlign: "center", fontSize: "12px", opacity: 0.6 }}>Decky Compat Loader v{version}</div>
       </PanelSection>
