@@ -1,6 +1,6 @@
 # Decky Compat Loader
 
-<img src="assets/icon.png" alt="" width="96">
+<img width="1920" height="1080" alt="20261130131052_1" src="https://github.com/user-attachments/assets/28d20d88-dc48-49ee-900a-70a60e75dd54" />
 
 Decky plugin that installs and updates DroidDeck Proton, DroidDeck Turnip and Lepton 14 (Armada) from
 GitHub releases.
