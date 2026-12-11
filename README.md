@@ -17,6 +17,11 @@ in place so games pinned to them keep working. Lepton 14 (Armada) is the excepti
 replaced on each update, because Steam ties apps to the tool's name. It runs on Steam's own Lepton 14
 (app 5181730), which the panel offers to install when it is missing.
 
+Updates are checked every six hours and with "Check for updates". GitHub allows 60 unauthenticated
+requests an hour, one per component or app per check, so a repo checked in the last two minutes reuses
+that result. If the limit is reached anyway, checks pause until GitHub's reset time, shown under the
+button, and the last known versions stay on screen.
+
 ## Android apps
 
 Add an app with its GitHub repository (`owner/repo` or a link), a pattern for the APK in its releases
