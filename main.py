@@ -56,6 +56,10 @@ class RepoNotFound(RuntimeError):
     pass
 
 
+class RateLimited(RuntimeError):
+    pass
+
+
 class Plugin:
     async def _main(self):
         self.settings = self._load_settings()
@@ -66,6 +70,8 @@ class Plugin:
         self.cancel = set()
         self.ssl = _ssl_context()
         self.last_check = 0.0
+        # epoch seconds; no GitHub request is made before then
+        self.rate_limited_until = 0.0
         # path -> (size, mtime_ns, sha256), so state refreshes don't re-hash unchanged APKs
         self.apk_hashes = {}
         shutil.rmtree(WORK_DIR, ignore_errors=True)
@@ -198,12 +204,31 @@ class Plugin:
         if changed:
             await asyncio.to_thread(self._save_settings)
 
+    def _rate_limit_message(self):
+        resume = time.strftime("%H:%M", time.localtime(self.rate_limited_until))
+        return f"GitHub rate limit reached, checks resume at {resume}"
+
+    async def _rate_limited(self, headers):
+        """Pause every check until GitHub says the limit resets, then tell the panel."""
+        reset, retry_after = headers.get("X-RateLimit-Reset", ""), headers.get("Retry-After", "")
+        if reset.isdigit():
+            self.rate_limited_until = float(reset)
+        else:
+            self.rate_limited_until = time.time() + (int(retry_after) if retry_after.isdigit() else 60)
+        decky.logger.warning(self._rate_limit_message())
+        await decky.emit("dd_state_changed", "github")
+        return RateLimited(self._rate_limit_message())
+
     async def _fetch_releases(self, repo, per_page=30):
+        if time.time() < self.rate_limited_until:
+            raise RateLimited(self._rate_limit_message())
         timeout = aiohttp.ClientTimeout(total=20)
         async with aiohttp.ClientSession(headers=HEADERS, timeout=timeout) as session:
             async with session.get(API.format(repo=repo, per_page=per_page), ssl=self.ssl) as resp:
-                if resp.status == 403 and resp.headers.get("X-RateLimit-Remaining") == "0":
-                    raise RuntimeError("GitHub rate limit reached, try again later")
+                # 403 with nothing left is the hourly limit; Retry-After marks GitHub's secondary limit
+                if resp.status in (403, 429) and (
+                        resp.headers.get("X-RateLimit-Remaining") == "0" or "Retry-After" in resp.headers):
+                    raise await self._rate_limited(resp.headers)
                 if resp.status == 404:
                     raise RepoNotFound(f"Repository {repo} not found")
                 resp.raise_for_status()
@@ -219,10 +244,17 @@ class Plugin:
             self.latest[key] = latest
             self.errors[key] = None if latest else "No matching release found"
             return True
+        except RateLimited:
+            # the last result stays on screen; the panel shows the pause once
+            return False
         except Exception as exc:
             decky.logger.warning(f"update check for {key} failed: {exc}")
             self.errors[key] = f"Update check failed: {exc}"
             return False
+
+    async def get_github_status(self):
+        until = self.rate_limited_until
+        return {"rate_limited_until": until if until > time.time() else None}
 
     async def install(self, key):
         await self._start_install(key)
@@ -415,6 +447,8 @@ class Plugin:
             self.latest[key], self.errors[key] = apps.pick_app_release(
                 releases, app["pattern"], app["allow_prerelease"])
             return True
+        except RateLimited:
+            return False
         except Exception as exc:
             decky.logger.warning(f"update check for {app['repo']} failed: {exc}")
             self.errors[key] = f"Update check failed: {exc}"

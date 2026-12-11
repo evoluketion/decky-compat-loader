@@ -137,3 +137,10 @@ export const setAppShortcut = (id: string, appid: number | null) =>
   call<[string, number | null], AppsState>("set_app_shortcut", id, appid);
 export const setAppCompatTool = (id: string, tool: string) =>
   call<[string, string], AppsState>("set_app_compat_tool", id, tool);
+
+export interface GithubStatus {
+  // epoch seconds; checks are paused until then
+  rate_limited_until: number | null;
+}
+
+export const getGithubStatus = () => call<[], GithubStatus>("get_github_status");

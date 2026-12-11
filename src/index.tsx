@@ -23,6 +23,7 @@ import {
   cancelInstall,
   checkUpdates,
   getAppsState,
+  getGithubStatus,
   getState,
   install,
   removeOldVersions,
@@ -180,6 +181,7 @@ function Content() {
   const [apps, setApps] = useState<AppsState | null>(null);
   const [progress, setProgress] = useState<Record<string, Progress>>({});
   const [checking, setChecking] = useState(false);
+  const [limitedUntil, setLimitedUntil] = useState<number | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
 
   const mergeProgress = useCallback((items: { key: string; progress: Progress | null }[]) => {
@@ -202,10 +204,17 @@ function Content() {
     mergeProgress(s.apps);
   }, [mergeProgress]);
 
+  const refreshStatus = useCallback(() => {
+    getGithubStatus()
+      .then((s) => setLimitedUntil(s.rate_limited_until))
+      .catch(() => {});
+  }, []);
+
   const refresh = useCallback(() => {
     getState().then(applyState).catch(() => {});
     getAppsState().then(applyApps).catch(() => {});
-  }, [applyState, applyApps]);
+    refreshStatus();
+  }, [applyState, applyApps, refreshStatus]);
 
   const runCheck = useCallback(async () => {
     setChecking(true);
@@ -215,8 +224,16 @@ function Content() {
       lastCheck = Date.now();
     } finally {
       setChecking(false);
+      refreshStatus();
     }
-  }, [applyState, applyApps]);
+  }, [applyState, applyApps, refreshStatus]);
+
+  // re-enable checking once the pause is over
+  useEffect(() => {
+    if (!limitedUntil) return;
+    const timer = setTimeout(() => setLimitedUntil(null), Math.max(0, limitedUntil * 1000 - Date.now()) + 1000);
+    return () => clearTimeout(timer);
+  }, [limitedUntil]);
 
   const toggle = (key: string) => setExpanded((current) => (current === key ? null : key));
 
@@ -246,7 +263,19 @@ function Content() {
     <>
       <PanelSection>
         <PanelSectionRow>
-          <ButtonItem layout="below" disabled={checking} onClick={runCheck}>
+          <ButtonItem
+            layout="below"
+            disabled={checking || !!limitedUntil}
+            description={
+              limitedUntil
+                ? `GitHub rate limit reached. Checks resume at ${new Date(limitedUntil * 1000).toLocaleTimeString([], {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })}.`
+                : undefined
+            }
+            onClick={runCheck}
+          >
             {checking ? "Checking…" : "Check for updates"}
           </ButtonItem>
         </PanelSectionRow>
