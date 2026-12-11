@@ -1,0 +1,358 @@
+import { toaster } from "@decky/api";
+import {
+  ButtonItem,
+  DialogBody,
+  DialogButton,
+  DialogFooter,
+  DialogHeader,
+  Field,
+  Focusable,
+  ModalRoot,
+  PanelSection,
+  PanelSectionRow,
+  TextField,
+  ToggleField,
+  showModal,
+} from "@decky/ui";
+import { useState } from "react";
+import {
+  AppState,
+  AppsResult,
+  AppsState,
+  Preview,
+  Progress,
+  addApp,
+  cancelApp,
+  editApp,
+  installApp,
+  previewApp,
+  removeApp,
+  setAndroidDir,
+  setAppPrerelease,
+} from "./backend";
+import { ProgressRow, RowHeader, indent, isActive, mb } from "./common";
+
+const note = { fontSize: "12px", opacity: 0.8, marginTop: "8px", wordBreak: "break-all" } as const;
+const footerRow = { display: "flex", gap: "8px", justifyContent: "flex-end" };
+
+function previewText(preview: Preview): string {
+  if (preview.error || !preview.release) return `⚠ ${preview.error ?? "No matching release"}`;
+  const r = preview.release;
+  return `Matches ${r.asset} (${mb(r.size)}) in ${r.tag}${r.prerelease ? " (pre-release)" : ""}`;
+}
+
+/** Adds an app, or with `app` edits its repo and pattern; name and folder stay fixed once added. */
+function AppModal({
+  closeModal,
+  app,
+  defaultDir,
+  onState,
+}: {
+  closeModal?: () => void;
+  app?: AppState;
+  defaultDir: string;
+  onState: (s: AppsState) => void;
+}) {
+  const [repo, setRepo] = useState(app?.repo ?? "");
+  const [pattern, setPattern] = useState(app?.pattern ?? "");
+  const [name, setName] = useState("");
+  const [folder, setFolder] = useState(defaultDir);
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [working, setWorking] = useState(false);
+
+  const run = async <T,>(fn: () => Promise<T>) => {
+    setWorking(true);
+    try {
+      return await fn();
+    } finally {
+      setWorking(false);
+    }
+  };
+
+  const check = () =>
+    run(async () => {
+      setError(null);
+      setPreview(await previewApp(repo, pattern, app?.allow_prerelease ?? false));
+    });
+
+  const save = () =>
+    run(async () => {
+      const result: AppsResult = app
+        ? await editApp(app.id, repo, pattern)
+        : await addApp(repo, pattern, name, folder);
+      onState(result.state);
+      if (result.error) setError(result.error);
+      else closeModal?.();
+    });
+
+  const trimmedName = name.trim();
+  return (
+    <ModalRoot closeModal={closeModal} onCancel={closeModal}>
+      <DialogHeader>{app ? `Edit ${app.name}` : "Add Android app"}</DialogHeader>
+      <DialogBody>
+        <TextField
+          label="GitHub repository"
+          description="owner/repo, or a link to the repository"
+          value={repo}
+          onChange={(e) => setRepo(e.target.value)}
+        />
+        <TextField
+          label="APK file pattern"
+          description="* matches anything, for example MyApp-*-arm64-v8a.apk"
+          value={pattern}
+          onChange={(e) => setPattern(e.target.value)}
+        />
+        {!app && (
+          <>
+            <TextField
+              label="Name"
+              description="Used for the folder, the file and the Steam shortcut. It can't be changed later."
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+            <TextField label="Folder" value={folder} onChange={(e) => setFolder(e.target.value)} />
+            {trimmedName && (
+              <div style={note}>{`Saved as ${folder.replace(/\/+$/, "")}/${trimmedName}/${trimmedName}.apk`}</div>
+            )}
+          </>
+        )}
+        {preview && <div style={note}>{previewText(preview)}</div>}
+        {error && <div style={{ ...note, color: "#ff6b6b" }}>{`⚠ ${error}`}</div>}
+      </DialogBody>
+      <DialogFooter>
+        <Focusable style={footerRow} flow-children="horizontal">
+          <DialogButton disabled={working || !repo || !pattern} onClick={check}>
+            Check pattern
+          </DialogButton>
+          <DialogButton disabled={working || !repo || !pattern || (!app && !trimmedName)} onClick={save}>
+            {app ? "Save" : "Add"}
+          </DialogButton>
+        </Focusable>
+      </DialogFooter>
+    </ModalRoot>
+  );
+}
+
+function FolderModal({
+  closeModal,
+  current,
+  onState,
+}: {
+  closeModal?: () => void;
+  current: string;
+  onState: (s: AppsState) => void;
+}) {
+  const [folder, setFolder] = useState(current);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <ModalRoot closeModal={closeModal} onCancel={closeModal}>
+      <DialogHeader>Default folder</DialogHeader>
+      <DialogBody>
+        <TextField
+          label="Folder"
+          description="Apps added from now on go in a folder of their own here. Apps already added stay where they are."
+          value={folder}
+          onChange={(e) => setFolder(e.target.value)}
+        />
+        {error && <div style={{ ...note, color: "#ff6b6b" }}>{`⚠ ${error}`}</div>}
+      </DialogBody>
+      <DialogFooter>
+        <Focusable style={footerRow} flow-children="horizontal">
+          <DialogButton
+            onClick={async () => {
+              const result = await setAndroidDir(folder);
+              onState(result.state);
+              if (result.error) setError(result.error);
+              else closeModal?.();
+            }}
+          >
+            Save
+          </DialogButton>
+        </Focusable>
+      </DialogFooter>
+    </ModalRoot>
+  );
+}
+
+function RemoveModal({
+  closeModal,
+  app,
+  onRemove,
+}: {
+  closeModal?: () => void;
+  app: AppState;
+  onRemove: (deleteFiles: boolean) => Promise<void>;
+}) {
+  const choose = async (deleteFiles: boolean) => {
+    closeModal?.();
+    await onRemove(deleteFiles);
+  };
+  return (
+    <ModalRoot closeModal={closeModal} onCancel={closeModal} bDestructiveWarning>
+      <DialogHeader>{`Remove ${app.name}?`}</DialogHeader>
+      <DialogBody>
+        <div>{`Stops updating ${app.name} here. "Delete files" also deletes ${app.path}.`}</div>
+      </DialogBody>
+      <DialogFooter>
+        <Focusable style={footerRow} flow-children="horizontal">
+          <DialogButton onClick={() => choose(false)}>Remove</DialogButton>
+          <DialogButton onClick={() => choose(true)}>Delete files</DialogButton>
+        </Focusable>
+      </DialogFooter>
+    </ModalRoot>
+  );
+}
+
+function AppRow({
+  app,
+  progress,
+  expanded,
+  onToggle,
+  defaultDir,
+  onState,
+}: {
+  app: AppState;
+  progress: Progress | null;
+  expanded: boolean;
+  onToggle: () => void;
+  defaultDir: string;
+  onState: (s: AppsState) => void;
+}) {
+  const { latest } = app;
+  const active = isActive(app.busy, progress);
+
+  let action = "Reinstall";
+  if (app.status === "missing") action = "Install";
+  else if (app.update_available) action = "Update ●";
+
+  let status = app.status === "missing" ? "Not downloaded" : (app.current ?? "Unknown version");
+  if (app.status !== "missing" && app.update_available && latest) status += ` → ${latest.tag}`;
+  if (app.error) status = `⚠ ${app.error}`;
+
+  return (
+    <>
+      <RowHeader
+        label={app.name}
+        status={status}
+        expanded={expanded}
+        onToggle={onToggle}
+        progress={progress}
+        active={active}
+        onCancel={async () => onState(await cancelApp(app.id))}
+        action={action}
+        actionDisabled={!latest || app.busy}
+        onAction={async () => onState(await installApp(app.id))}
+      />
+      {active && <ProgressRow progress={progress!} installing="Checking and saving the APK" />}
+      {expanded && (
+        <div style={indent}>
+          <PanelSectionRow>
+            <Field label="Repository" bottomSeparator="none">
+              {app.repo}
+            </Field>
+          </PanelSectionRow>
+          <PanelSectionRow>
+            <Field
+              label="Pattern"
+              bottomSeparator="none"
+              description={latest ? `${latest.asset} · ${latest.tag} · ${mb(latest.size)}` : undefined}
+            >
+              {app.pattern}
+            </Field>
+          </PanelSectionRow>
+          <PanelSectionRow>
+            <Field label="Saved as" bottomSeparator="none" description={app.path} />
+          </PanelSectionRow>
+          <PanelSectionRow>
+            <ToggleField
+              label="Allow pre-releases"
+              bottomSeparator="none"
+              checked={app.allow_prerelease}
+              disabled={app.busy}
+              onChange={async (value) => onState(await setAppPrerelease(app.id, value))}
+            />
+          </PanelSectionRow>
+          <PanelSectionRow>
+            <ButtonItem
+              layout="below"
+              bottomSeparator="none"
+              disabled={app.busy}
+              onClick={() => showModal(<AppModal app={app} defaultDir={defaultDir} onState={onState} />)}
+            >
+              Edit repository or pattern
+            </ButtonItem>
+          </PanelSectionRow>
+          <PanelSectionRow>
+            <ButtonItem
+              layout="below"
+              bottomSeparator="none"
+              disabled={app.busy}
+              onClick={() =>
+                showModal(
+                  <RemoveModal
+                    app={app}
+                    onRemove={async (deleteFiles) => {
+                      const result = await removeApp(app.id, deleteFiles);
+                      onState(result.state);
+                      if (result.error) toaster.toast({ title: `Could not remove ${app.name}`, body: result.error });
+                    }}
+                  />,
+                )
+              }
+            >
+              Remove
+            </ButtonItem>
+          </PanelSectionRow>
+        </div>
+      )}
+    </>
+  );
+}
+
+export function AppsSection({
+  state,
+  progress,
+  expanded,
+  onToggle,
+  onState,
+}: {
+  state: AppsState;
+  progress: Record<string, Progress>;
+  expanded: string | null;
+  onToggle: (key: string) => void;
+  onState: (s: AppsState) => void;
+}) {
+  return (
+    <PanelSection title="Android apps">
+      {state.apps.map((app) => (
+        <AppRow
+          key={app.id}
+          app={app}
+          progress={progress[app.key] ?? null}
+          expanded={expanded === app.key}
+          onToggle={() => onToggle(app.key)}
+          defaultDir={state.default_dir}
+          onState={onState}
+        />
+      ))}
+      <PanelSectionRow>
+        <ButtonItem
+          layout="below"
+          onClick={() => showModal(<AppModal defaultDir={state.default_dir} onState={onState} />)}
+        >
+          Add app
+        </ButtonItem>
+      </PanelSectionRow>
+      <PanelSectionRow>
+        <ButtonItem
+          layout="below"
+          description={state.default_dir}
+          onClick={() => showModal(<FolderModal current={state.default_dir} onState={onState} />)}
+        >
+          Default folder
+        </ButtonItem>
+      </PanelSectionRow>
+    </PanelSection>
+  );
+}
