@@ -59,3 +59,56 @@ export const install = (key: ComponentKey) => call<[ComponentKey], State>("insta
 export const removeOldVersions = (key: ComponentKey) =>
   call<[ComponentKey], State>("remove_old_versions", key);
 export const cancelInstall = (key: ComponentKey) => call<[ComponentKey], State>("cancel_install", key);
+
+export interface AppRelease extends Release {
+  digest: string | null;
+}
+
+export interface AppState {
+  id: string;
+  key: string;
+  name: string;
+  repo: string;
+  pattern: string;
+  dir: string;
+  path: string;
+  // "current" means the file on disk is the one this plugin installed
+  status: "missing" | "current" | "unknown";
+  current: string | null;
+  latest: AppRelease | null;
+  update_available: boolean;
+  allow_prerelease: boolean;
+  error: string | null;
+  busy: boolean;
+  progress: Progress | null;
+}
+
+export interface AppsState {
+  default_dir: string;
+  apps: AppState[];
+}
+
+export interface AppsResult {
+  error: string | null;
+  state: AppsState;
+}
+
+export interface Preview {
+  error: string | null;
+  release: AppRelease | null;
+}
+
+export const getAppsState = () => call<[], AppsState>("get_apps_state");
+export const previewApp = (repo: string, pattern: string, allowPrerelease = false) =>
+  call<[string, string, boolean], Preview>("preview_app", repo, pattern, allowPrerelease);
+export const addApp = (repo: string, pattern: string, name: string, folder: string) =>
+  call<[string, string, string, string], AppsResult>("add_app", repo, pattern, name, folder);
+export const editApp = (id: string, repo: string, pattern: string) =>
+  call<[string, string, string], AppsResult>("edit_app", id, repo, pattern);
+export const removeApp = (id: string, deleteFiles: boolean) =>
+  call<[string, boolean], AppsResult>("remove_app", id, deleteFiles);
+export const setAndroidDir = (folder: string) => call<[string], AppsResult>("set_android_dir", folder);
+export const setAppPrerelease = (id: string, value: boolean) =>
+  call<[string, boolean], AppsState>("set_app_prerelease", id, value);
+export const installApp = (id: string) => call<[string], AppsState>("install_app", id);
+export const cancelApp = (id: string) => call<[string], AppsState>("cancel_app", id);

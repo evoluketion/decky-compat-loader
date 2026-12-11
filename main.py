@@ -2,6 +2,7 @@ import asyncio
 import hashlib
 import json
 import os
+import secrets
 import shutil
 import ssl
 import time
@@ -10,6 +11,7 @@ from pathlib import Path
 import aiohttp
 import decky
 
+from decky_compat import apps
 from decky_compat.components import (
     COMPONENTS,
     LEPTON14,
@@ -30,11 +32,12 @@ from decky_compat.components import (
 HOME = decky.DECKY_USER_HOME or os.path.expanduser("~")
 SETTINGS_FILE = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "settings.json"
 WORK_DIR = Path(decky.DECKY_PLUGIN_RUNTIME_DIR) / "work"
-API = "https://api.github.com/repos/{repo}/releases?per_page=30"
+API = "https://api.github.com/repos/{repo}/releases?per_page={per_page}"
 HEADERS = {"Accept": "application/vnd.github+json", "User-Agent": "decky-compat-loader"}
 CHUNK = 1 << 20
 CHECK_INTERVAL = 6 * 60 * 60
 TICK = 60
+APP_PREFIX = "app:"
 
 
 def _ssl_context():
@@ -49,6 +52,10 @@ class Cancelled(Exception):
     pass
 
 
+class RepoNotFound(RuntimeError):
+    pass
+
+
 class Plugin:
     async def _main(self):
         self.settings = self._load_settings()
@@ -59,6 +66,8 @@ class Plugin:
         self.cancel = set()
         self.ssl = _ssl_context()
         self.last_check = 0.0
+        # path -> (size, mtime_ns, sha256), so state refreshes don't re-hash unchanged APKs
+        self.apk_hashes = {}
         shutil.rmtree(WORK_DIR, ignore_errors=True)
         self.background = asyncio.get_running_loop().create_task(self._background())
 
@@ -68,13 +77,29 @@ class Plugin:
             task.cancel()
 
     def _load_settings(self):
-        defaults = {"allow_prerelease": {key: False for key in COMPONENTS}, "notified": {}}
+        defaults = {
+            "allow_prerelease": {key: False for key in COMPONENTS},
+            "notified": {},
+            "android_dir": os.path.join(HOME, "roms", "android"),
+            "apps": {},
+        }
         try:
             data = json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
             defaults["allow_prerelease"].update(
                 {k: bool(v) for k, v in data.get("allow_prerelease", {}).items() if k in COMPONENTS})
             defaults["notified"].update(
-                {k: str(v) for k, v in data.get("notified", {}).items() if k in COMPONENTS})
+                {k: str(v) for k, v in data.get("notified", {}).items()
+                 if k in COMPONENTS or k.startswith(APP_PREFIX)})
+            if isinstance(data.get("android_dir"), str):
+                defaults["android_dir"] = data["android_dir"]
+            for app_id, app in (data.get("apps") or {}).items():
+                if all(isinstance(app.get(f), str) for f in ("name", "repo", "pattern", "dir")):
+                    defaults["apps"][app_id] = {
+                        "name": app["name"], "repo": app["repo"], "pattern": app["pattern"],
+                        "dir": app["dir"], "allow_prerelease": bool(app.get("allow_prerelease")),
+                        "compat_tool": app.get("compat_tool"), "installed": app.get("installed"),
+                        "shortcut": app.get("shortcut"),
+                    }
         except (OSError, ValueError, AttributeError):
             pass
         return defaults
@@ -132,8 +157,11 @@ class Plugin:
         await self._check_all()
         return await self.get_state()
 
+    def _app_keys(self):
+        return [APP_PREFIX + app_id for app_id in self.settings["apps"]]
+
     async def _check_all(self):
-        results = await asyncio.gather(*(self._check(key) for key in COMPONENTS))
+        results = await asyncio.gather(*(self._check(key) for key in [*COMPONENTS, *self._app_keys()]))
         if all(results):
             self.last_check = time.time()
         return all(results)
@@ -145,7 +173,8 @@ class Plugin:
             try:
                 if time.time() - self.last_check >= CHECK_INTERVAL and await self._check_all():
                     await self._notify_updates()
-                    for key in COMPONENTS:
+                    await self._notify_app_updates()
+                    for key in [*COMPONENTS, *self._app_keys()]:
                         await decky.emit("dd_state_changed", key)
             except asyncio.CancelledError:
                 raise
@@ -169,16 +198,23 @@ class Plugin:
         if changed:
             await asyncio.to_thread(self._save_settings)
 
+    async def _fetch_releases(self, repo, per_page=30):
+        timeout = aiohttp.ClientTimeout(total=20)
+        async with aiohttp.ClientSession(headers=HEADERS, timeout=timeout) as session:
+            async with session.get(API.format(repo=repo, per_page=per_page), ssl=self.ssl) as resp:
+                if resp.status == 403 and resp.headers.get("X-RateLimit-Remaining") == "0":
+                    raise RuntimeError("GitHub rate limit reached, try again later")
+                if resp.status == 404:
+                    raise RepoNotFound(f"Repository {repo} not found")
+                resp.raise_for_status()
+                return await resp.json()
+
     async def _check(self, key):
+        if key.startswith(APP_PREFIX):
+            return await self._check_app(key)
         component = COMPONENTS[key]
         try:
-            timeout = aiohttp.ClientTimeout(total=20)
-            async with aiohttp.ClientSession(headers=HEADERS, timeout=timeout) as session:
-                async with session.get(API.format(repo=component.repo), ssl=self.ssl) as resp:
-                    if resp.status == 403 and resp.headers.get("X-RateLimit-Remaining") == "0":
-                        raise RuntimeError("GitHub rate limit reached, try again later")
-                    resp.raise_for_status()
-                    releases = await resp.json()
+            releases = await self._fetch_releases(component.repo)
             latest = pick_release(component, releases, self.settings["allow_prerelease"][key])
             self.latest[key] = latest
             self.errors[key] = None if latest else "No matching release found"
@@ -189,17 +225,20 @@ class Plugin:
             return False
 
     async def install(self, key):
+        await self._start_install(key)
+        return await self.get_state()
+
+    async def _start_install(self, key):
         if key in self.jobs:
-            return await self.get_state()
-        if not self.latest[key]:
+            return
+        if not self.latest.get(key):
             await self._check(key)
-        release = self.latest[key]
+        release = self.latest.get(key)
         if not release:
-            return await self.get_state()
+            return
         self.errors[key] = None
         self.cancel.discard(key)
         self.jobs[key] = asyncio.get_running_loop().create_task(self._install(key, release))
-        return await self.get_state()
 
     async def remove_old_versions(self, key):
         if key != PROTON.key or key in self.jobs:
@@ -222,32 +261,39 @@ class Plugin:
         await decky.emit("dd_progress", key, self.progress[key])
 
     async def _install(self, key, release):
-        component = COMPONENTS[key]
-        work = WORK_DIR / key
+        app_id = key.removeprefix(APP_PREFIX) if key.startswith(APP_PREFIX) else None
+        component = COMPONENTS.get(key)
+        work = WORK_DIR / key.replace(":", "-")
+        outcome = "error"
         try:
             await asyncio.to_thread(shutil.rmtree, work, True)
             work.mkdir(parents=True)
             free = shutil.disk_usage(work).free
-            if release["size"] and free < release["size"] * 4:
+            factor = 2 if app_id else 4
+            if release["size"] and free < release["size"] * factor:
                 raise RuntimeError(
-                    f"Not enough free space: need ~{release['size'] * 4 >> 20} MB, have {free >> 20} MB")
+                    f"Not enough free space: need ~{release['size'] * factor >> 20} MB, have {free >> 20} MB")
             timeout = aiohttp.ClientTimeout(total=None, sock_connect=30, sock_read=60)
             async with aiohttp.ClientSession(headers=HEADERS, timeout=timeout) as session:
                 expected = await self._expected_checksum(session, release)
-                archive = work / release["asset"]
+                archive = work / ("download.apk" if app_id else release["asset"])
                 await self._download(session, key, release, archive, expected)
             await self._report(key, "installing")
             staging = work / "extract"
             staging.mkdir()
-            if component is PROTON:
+            if app_id:
+                dest = await self._finish_app(app_id, release, archive)
+            elif component is PROTON:
                 dest = await asyncio.to_thread(install_proton, archive, staging, HOME)
             elif component is LEPTON14:
                 dest = await asyncio.to_thread(install_lepton14, archive, staging, HOME)
             else:
                 dest = await asyncio.to_thread(install_turnip, archive, staging, HOME, release["version"])
             decky.logger.info(f"installed {release['tag']} to {dest}")
+            outcome = "done"
             await self._report(key, "done")
         except Cancelled:
+            outcome = "cancelled"
             await self._report(key, "cancelled")
         except asyncio.CancelledError:
             raise
@@ -259,6 +305,8 @@ class Plugin:
             self.jobs.pop(key, None)
             self.cancel.discard(key)
             await asyncio.to_thread(shutil.rmtree, work, True)
+            if app_id and app_id in self.settings["apps"]:
+                await self._app_done(app_id, outcome)
             await decky.emit("dd_state_changed", key)
 
     async def _expected_checksum(self, session, release):
@@ -271,6 +319,8 @@ class Plugin:
                 return parsed
         if release["checksums"]:
             raise RuntimeError("Checksum file does not list the archive")
+        if release.get("digest"):
+            return "sha256", release["digest"]
         decky.logger.warning(f"{release['tag']} has no checksum file; skipping verification")
         return None
 
@@ -295,3 +345,201 @@ class Plugin:
         await self._report(key, "verifying", done, total)
         if digest and digest.hexdigest() != expected[1]:
             raise RuntimeError("Checksum mismatch, download was corrupted")
+
+    def _app_state(self, app_id):
+        app = self.settings["apps"][app_id]
+        key = APP_PREFIX + app_id
+        status = self._apk_status(app)
+        installed = app.get("installed") or {}
+        latest = self.latest.get(key)
+        return {
+            "id": app_id,
+            "key": key,
+            "name": app["name"],
+            "repo": app["repo"],
+            "pattern": app["pattern"],
+            "dir": app["dir"],
+            "path": str(apps.apk_path(app)),
+            "status": status,
+            "current": installed.get("tag") if status == "current" else None,
+            "latest": latest,
+            "update_available": bool(latest) and (
+                status != "current" or (latest["tag"], latest["asset"]) != (installed.get("tag"), installed.get("asset"))),
+            "allow_prerelease": app["allow_prerelease"],
+            "error": self.errors.get(key),
+            "busy": key in self.jobs,
+            "progress": self.progress.get(key),
+        }
+
+    def _apk_status(self, app):
+        """missing, current (the file is the one recorded at install) or unknown."""
+        path = apps.apk_path(app)
+        try:
+            st = path.stat()
+        except OSError:
+            return "missing"
+        installed = app.get("installed")
+        if not installed:
+            return "unknown"
+        cached = self.apk_hashes.get(str(path))
+        if cached and cached[:2] == (st.st_size, st.st_mtime_ns):
+            sha = cached[2]
+        else:
+            sha = apps.sha256_file(path)
+            self.apk_hashes[str(path)] = (st.st_size, st.st_mtime_ns, sha)
+        return "current" if sha == installed.get("sha256") else "unknown"
+
+    def _apps_state(self):
+        ids = sorted(self.settings["apps"], key=lambda i: self.settings["apps"][i]["name"].lower())
+        return {
+            "default_dir": self.settings["android_dir"],
+            "apps": [self._app_state(app_id) for app_id in ids],
+        }
+
+    async def get_apps_state(self):
+        return await asyncio.to_thread(self._apps_state)
+
+    async def _check_app(self, key):
+        app = self.settings["apps"].get(key.removeprefix(APP_PREFIX))
+        if not app:
+            return True
+        try:
+            releases = await self._fetch_releases(app["repo"], per_page=15)
+            self.latest[key], self.errors[key] = apps.pick_app_release(
+                releases, app["pattern"], app["allow_prerelease"])
+            return True
+        except Exception as exc:
+            decky.logger.warning(f"update check for {app['repo']} failed: {exc}")
+            self.errors[key] = f"Update check failed: {exc}"
+            # a missing repo stays missing, so retrying every minute would only burn the rate limit
+            return isinstance(exc, RepoNotFound)
+
+    async def _notify_app_updates(self):
+        state = await self.get_apps_state()
+        changed = False
+        for s in state["apps"]:
+            # only apps whose file is the one this plugin installed, so a hand-replaced APK stays quiet
+            if s["status"] != "current" or not s["update_available"]:
+                continue
+            version = s["latest"]["tag"]
+            if self.settings["notified"].get(s["key"]) == version:
+                continue
+            self.settings["notified"][s["key"]] = version
+            changed = True
+            await decky.emit("dd_app_update_available", s["id"], s["name"], version)
+        if changed:
+            await asyncio.to_thread(self._save_settings)
+
+    def _place_apk(self, app, archive):
+        apps.check_apk(archive)
+        sha = apps.sha256_file(archive)
+        dest = apps.apk_path(app)
+        apps.install_apk(archive, dest)
+        st = dest.stat()
+        self.apk_hashes[str(dest)] = (st.st_size, st.st_mtime_ns, sha)
+        return dest, sha
+
+    async def _finish_app(self, app_id, release, archive):
+        app = self.settings["apps"][app_id]
+        dest, sha = await asyncio.to_thread(self._place_apk, app, archive)
+        app["installed"] = {"tag": release["tag"], "asset": release["asset"], "sha256": sha}
+        self.settings["notified"].pop(APP_PREFIX + app_id, None)
+        await asyncio.to_thread(self._save_settings)
+        return str(dest)
+
+    async def _app_done(self, app_id, outcome):
+        app = self.settings["apps"][app_id]
+        await decky.emit("dd_app_done", app_id, app["name"], outcome)
+
+    async def _result(self, error=None):
+        return {"error": error, "state": await self.get_apps_state()}
+
+    async def preview_app(self, repo, pattern, allow_prerelease=False):
+        try:
+            repo, pattern = apps.parse_repo(repo), apps.parse_pattern(pattern)
+            releases = await self._fetch_releases(repo, per_page=15)
+            release, error = apps.pick_app_release(releases, pattern, bool(allow_prerelease))
+            return {"error": error, "release": release}
+        except Exception as exc:
+            return {"error": str(exc), "release": None}
+
+    async def add_app(self, repo, pattern, name, folder):
+        try:
+            app = {
+                "repo": apps.parse_repo(repo),
+                "pattern": apps.parse_pattern(pattern),
+                "name": apps.parse_name(name),
+                "dir": apps.parse_dir(folder, HOME) if (folder or "").strip() else self.settings["android_dir"],
+                "allow_prerelease": False,
+                "compat_tool": None,
+                "installed": None,
+                "shortcut": None,
+            }
+        except ValueError as exc:
+            return await self._result(str(exc))
+        path = apps.apk_path(app)
+        if any(apps.apk_path(other) == path for other in self.settings["apps"].values()):
+            return await self._result(f"Another app already uses {path}")
+        app_id = secrets.token_hex(4)
+        self.settings["apps"][app_id] = app
+        await asyncio.to_thread(self._save_settings)
+        await self._check(APP_PREFIX + app_id)
+        return await self._result()
+
+    async def edit_app(self, app_id, repo, pattern):
+        app = self.settings["apps"].get(app_id)
+        if not app:
+            return await self._result("App not found")
+        try:
+            app["repo"], app["pattern"] = apps.parse_repo(repo), apps.parse_pattern(pattern)
+        except ValueError as exc:
+            return await self._result(str(exc))
+        self.latest.pop(APP_PREFIX + app_id, None)
+        await asyncio.to_thread(self._save_settings)
+        await self._check(APP_PREFIX + app_id)
+        return await self._result()
+
+    async def remove_app(self, app_id, delete_files=False):
+        key = APP_PREFIX + app_id
+        app = self.settings["apps"].get(app_id)
+        if not app:
+            return await self._result()
+        if key in self.jobs:
+            return await self._result("Wait for the download to finish first")
+        if delete_files:
+            try:
+                await asyncio.to_thread(apps.remove_apk, app)
+            except OSError as exc:
+                return await self._result(f"Could not delete {apps.apk_path(app)}: {exc}")
+        del self.settings["apps"][app_id]
+        self.settings["notified"].pop(key, None)
+        for store in (self.latest, self.errors, self.progress):
+            store.pop(key, None)
+        await asyncio.to_thread(self._save_settings)
+        return await self._result()
+
+    async def set_android_dir(self, folder):
+        try:
+            self.settings["android_dir"] = apps.parse_dir(folder, HOME)
+        except ValueError as exc:
+            return await self._result(str(exc))
+        await asyncio.to_thread(self._save_settings)
+        return await self._result()
+
+    async def set_app_prerelease(self, app_id, value):
+        app = self.settings["apps"].get(app_id)
+        if app:
+            app["allow_prerelease"] = bool(value)
+            await asyncio.to_thread(self._save_settings)
+            await self._check(APP_PREFIX + app_id)
+        return await self.get_apps_state()
+
+    async def install_app(self, app_id):
+        if app_id in self.settings["apps"]:
+            await self._start_install(APP_PREFIX + app_id)
+        return await self.get_apps_state()
+
+    async def cancel_app(self, app_id):
+        if APP_PREFIX + app_id in self.jobs:
+            self.cancel.add(APP_PREFIX + app_id)
+        return await self.get_apps_state()
