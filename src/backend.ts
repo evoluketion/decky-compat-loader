@@ -126,6 +126,7 @@ export const editApp = (id: string, repo: string, pattern: string) =>
   call<[string, string, string], AppsResult>("edit_app", id, repo, pattern);
 export const removeApp = (id: string, deleteFiles: boolean) =>
   call<[string, boolean], AppsResult>("remove_app", id, deleteFiles);
+export const browseStart = (folder: string) => call<[string], string>("browse_start", folder);
 export const setAndroidDir = (folder: string) => call<[string], AppsResult>("set_android_dir", folder);
 export const setAppPrerelease = (id: string, value: boolean) =>
   call<[string, boolean], AppsState>("set_app_prerelease", id, value);

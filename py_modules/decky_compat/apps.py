@@ -62,6 +62,17 @@ def parse_dir(text, home):
     return path
 
 
+def nearest_dir(text, home):
+    """The closest existing folder to text, for starting a folder picker there."""
+    text = (text or "").strip()
+    if text == "~" or text.startswith("~/"):
+        text = str(home) + text[1:]
+    path = Path(text) if text.startswith("/") else Path(home)
+    while not path.is_dir() and path != path.parent:
+        path = path.parent
+    return str(path)
+
+
 def apk_path(app):
     return Path(app["dir"]) / app["name"] / f"{app['name']}.apk"
 

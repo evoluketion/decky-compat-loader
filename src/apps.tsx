@@ -1,4 +1,4 @@
-import { toaster } from "@decky/api";
+import { FileSelectionType, openFilePicker, toaster } from "@decky/api";
 import {
   ButtonItem,
   DialogBody,
@@ -25,6 +25,7 @@ import {
   Progress,
   ShortcutSpec,
   addApp,
+  browseStart,
   cancelApp,
   editApp,
   installApp,
@@ -58,6 +59,36 @@ function previewText(preview: Preview): string {
   if (preview.error || !preview.release) return `⚠ ${preview.error ?? "No matching release"}`;
   const r = preview.release;
   return `Matches ${r.asset} (${mb(r.size)}) in ${r.tag}${r.prerelease ? " (pre-release)" : ""}`;
+}
+
+/** A typed path with a Browse button that opens Decky's folder picker. */
+function FolderField({
+  description,
+  value,
+  onChange,
+}: {
+  description?: string;
+  value: string;
+  onChange: (folder: string) => void;
+}) {
+  const browse = async () => {
+    try {
+      const picked = await openFilePicker(FileSelectionType.FOLDER, await browseStart(value), false, true);
+      if (picked?.path) onChange(picked.path);
+    } catch {
+      // closing the picker rejects; the typed value stays
+    }
+  };
+  return (
+    <>
+      <TextField label="Folder" description={description} value={value} onChange={(e) => onChange(e.target.value)} />
+      <Focusable style={{ display: "flex", justifyContent: "flex-end", marginTop: "4px" }}>
+        <DialogButton style={{ width: "auto", minWidth: 0, padding: "4px 16px" }} onClick={browse}>
+          Browse…
+        </DialogButton>
+      </Focusable>
+    </>
+  );
 }
 
 /** Adds an app, or with `app` edits its repo and pattern; name and folder stay fixed once added. */
@@ -130,7 +161,7 @@ function AppModal({
               value={name}
               onChange={(e) => setName(e.target.value)}
             />
-            <TextField label="Folder" value={folder} onChange={(e) => setFolder(e.target.value)} />
+            <FolderField value={folder} onChange={setFolder} />
             {trimmedName && (
               <div style={note}>{`Saved as ${folder.replace(/\/+$/, "")}/${trimmedName}/${trimmedName}.apk`}</div>
             )}
@@ -168,11 +199,10 @@ function FolderModal({
     <ModalRoot closeModal={closeModal} onCancel={closeModal}>
       <DialogHeader>Default folder</DialogHeader>
       <DialogBody>
-        <TextField
-          label="Folder"
+        <FolderField
           description="Apps added from now on go in a folder of their own here. Apps already added stay where they are."
           value={folder}
-          onChange={(e) => setFolder(e.target.value)}
+          onChange={setFolder}
         />
         {error && <div style={{ ...note, color: "#ff6b6b" }}>{`⚠ ${error}`}</div>}
       </DialogBody>

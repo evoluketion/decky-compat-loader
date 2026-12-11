@@ -564,6 +564,9 @@ class Plugin:
         await asyncio.to_thread(self._save_settings)
         return await self._result()
 
+    async def browse_start(self, folder):
+        return await asyncio.to_thread(apps.nearest_dir, folder, HOME)
+
     async def set_android_dir(self, folder):
         try:
             self.settings["android_dir"] = apps.parse_dir(folder, HOME)
