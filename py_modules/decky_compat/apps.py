@@ -1,0 +1,219 @@
+import fnmatch
+import hashlib
+import os
+import re
+import shutil
+import struct
+import zipfile
+from pathlib import Path
+
+REPO = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/[A-Za-z0-9._-]{1,100}$")
+REPO_URL = re.compile(r"^(?:https?://)?(?:www\.)?github\.com/([^/\s]+/[^/\s#?]+)", re.I)
+APP_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.+()&'!-]{0,63}$")
+DIGEST = re.compile(r"^sha256:([0-9a-fA-F]{64})$")
+
+LEPTON14_TOOL = "lepton14_armada"
+ARMADA_LEPTON_TOOL = "lepton_armada"
+ARMADA_LEPTON_DIR = Path("/usr/share/steam/compatibilitytools.d/lepton-armada")
+ARMADA_LAUNCHER = Path("/usr/libexec/armada/armada-game-launch")
+CHUNK = 1 << 20
+
+
+def parse_repo(text):
+    """Accept owner/repo or any github.com URL inside that repo."""
+    text = (text or "").strip()
+    match = REPO_URL.match(text)
+    if match:
+        text = match.group(1)
+    text = text.removesuffix(".git").strip("/")
+    if not REPO.match(text):
+        raise ValueError("Repository should look like owner/repo")
+    return text
+
+
+def parse_pattern(text):
+    text = (text or "").strip()
+    if not text or "/" in text:
+        raise ValueError("Enter a file name pattern such as MyApp-*.apk")
+    if not text.lower().endswith(".apk"):
+        raise ValueError("The pattern has to match an .apk file")
+    return text
+
+
+def parse_name(text):
+    text = (text or "").strip()
+    if not APP_NAME.match(text) or text.endswith("."):
+        raise ValueError("Name can use letters, numbers, spaces and _ . + ( ) & ' ! - (up to 64)")
+    return text
+
+
+def parse_dir(text, home):
+    text = (text or "").strip()
+    if text == "~" or text.startswith("~/"):
+        text = str(home) + text[1:]
+    if not text.startswith("/") or "\x00" in text:
+        raise ValueError("Folder should be an absolute path or start with ~/")
+    path = os.path.normpath(text)
+    if path == "/":
+        raise ValueError("Pick a folder other than /")
+    return path
+
+
+def apk_path(app):
+    return Path(app["dir"]) / app["name"] / f"{app['name']}.apk"
+
+
+def asset_matches(pattern, name):
+    return name.lower().endswith(".apk") and fnmatch.fnmatchcase(name.lower(), pattern.lower())
+
+
+def pick_app_release(releases, pattern, allow_prerelease):
+    """Return (release, error) for the newest published release with exactly one matching APK.
+
+    Release tags in other projects follow no common scheme, so recency decides.
+    """
+    usable = [r for r in releases
+              if not r.get("draft") and (allow_prerelease or not r.get("prerelease"))]
+    usable.sort(key=lambda r: r.get("published_at") or r.get("created_at") or "", reverse=True)
+    for release in usable:
+        assets = [a for a in release.get("assets") or [] if asset_matches(pattern, a.get("name", ""))]
+        if not assets:
+            continue
+        tag = release.get("tag_name", "")
+        if len(assets) > 1:
+            names = ", ".join(a["name"] for a in assets)
+            return None, f"Pattern matches {len(assets)} files in {tag}: {names}"
+        asset = assets[0]
+        digest = DIGEST.match(asset.get("digest") or "")
+        return {
+            "tag": tag,
+            "version": tag,
+            "name": release.get("name") or tag,
+            "prerelease": bool(release.get("prerelease")),
+            "published": release.get("published_at"),
+            "page": release.get("html_url"),
+            "asset": asset["name"],
+            "asset_id": asset.get("id"),
+            "url": asset["browser_download_url"],
+            "size": asset.get("size") or 0,
+            "checksums": [],
+            "digest": digest.group(1).lower() if digest else None,
+        }, None
+    return None, "No release has a file matching the pattern"
+
+
+def sha256_file(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as fh:
+        while chunk := fh.read(CHUNK):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def check_apk(path):
+    try:
+        with zipfile.ZipFile(path) as apk:
+            if "AndroidManifest.xml" not in apk.namelist():
+                raise RuntimeError("Download is not an APK (no AndroidManifest.xml)")
+    except zipfile.BadZipFile:
+        raise RuntimeError("Download is not an APK") from None
+
+
+def install_apk(source, dest):
+    """Put source at dest in one rename, so Lepton never sees a partial APK.
+
+    Lepton overlays the APK's folder into the app, so the temporary copy needed when dest is on
+    another filesystem is hidden and exists only for the length of the copy.
+    """
+    dest = Path(dest)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    os.chmod(source, 0o644)
+    if os.stat(source).st_dev == os.stat(dest.parent).st_dev:
+        os.replace(source, dest)
+        return
+    tmp = dest.with_name(f".{dest.name}.part")
+    try:
+        shutil.copyfile(source, tmp)
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, dest)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def remove_apk(app):
+    """Delete the APK, then its folder if nothing else is left in it."""
+    path = apk_path(app)
+    path.unlink(missing_ok=True)
+    try:
+        path.parent.rmdir()
+    except OSError:
+        pass
+
+
+def _read_cstring(data, pos):
+    end = data.index(b"\x00", pos)
+    return data[pos:end].decode("utf-8", errors="replace"), end + 1
+
+
+def parse_binary_vdf(data, pos=0):
+    """Parse Steam's binary KeyValues (shortcuts.vdf) into nested dicts with lowercased keys."""
+    result = {}
+    while pos < len(data):
+        kind = data[pos]
+        pos += 1
+        if kind == 0x08:
+            return result, pos
+        key, pos = _read_cstring(data, pos)
+        if kind == 0x00:
+            value, pos = parse_binary_vdf(data, pos)
+        elif kind == 0x01:
+            value, pos = _read_cstring(data, pos)
+        elif kind == 0x02:
+            value = struct.unpack_from("<I", data, pos)[0]
+            pos += 4
+        elif kind == 0x07:
+            value = struct.unpack_from("<Q", data, pos)[0]
+            pos += 8
+        else:
+            raise ValueError(f"Unknown binary VDF type {kind:#x}")
+        result[key.lower()] = value
+    return result, pos
+
+
+def find_shortcuts(home, exe):
+    """App ids of every Steam user's non-Steam shortcuts that launch exe."""
+    found = []
+    userdata = Path(home) / ".local" / "share" / "Steam" / "userdata"
+    try:
+        users = list(userdata.iterdir())
+    except OSError:
+        return found
+    for user in users:
+        try:
+            data = (user / "config" / "shortcuts.vdf").read_bytes()
+            shortcuts = parse_binary_vdf(data)[0].get("shortcuts", {})
+        except (OSError, ValueError, IndexError, struct.error):
+            continue
+        if not isinstance(shortcuts, dict):
+            continue
+        for entry in shortcuts.values():
+            if not isinstance(entry, dict) or not isinstance(entry.get("appid"), int):
+                continue
+            if str(entry.get("exe", "")).strip().strip('"') == str(exe):
+                found.append(entry["appid"])
+    return found
+
+
+def compat_tools(lepton14_installed):
+    return [
+        {"name": LEPTON14_TOOL, "label": "Lepton 14 (Armada)", "available": lepton14_installed},
+        {"name": ARMADA_LEPTON_TOOL, "label": "Lepton (Armada)", "available": ARMADA_LEPTON_DIR.is_dir()},
+    ]
+
+
+def default_compat_tool(lepton14_installed):
+    return LEPTON14_TOOL if lepton14_installed or not ARMADA_LEPTON_DIR.is_dir() else ARMADA_LEPTON_TOOL
+
+
+def launch_options():
+    return f"{ARMADA_LAUNCHER} %command%" if ARMADA_LAUNCHER.is_file() else ""
