@@ -159,6 +159,37 @@ def remove_old_proton(home):
     return removed
 
 
+def repo_from_url(url):
+    """owner/repo from a package.json repository URL, or None."""
+    match = re.match(r"^(?:https?://github\.com/)?([\w.-]+/[\w.-]+?)(?:\.git)?/?$", (url or "").strip())
+    return match.group(1) if match else None
+
+
+def pick_self_release(releases, package_name):
+    """The newest stable release carrying this plugin's <package name>-v<version>.zip."""
+    pattern = re.compile(rf"^{re.escape(package_name)}-v(\d+\.\d+\.\d+)\.zip$")
+    best = None
+    for release in releases:
+        if release.get("draft") or release.get("prerelease"):
+            continue
+        for asset in release.get("assets") or []:
+            match = pattern.match(asset.get("name", ""))
+            if not match:
+                continue
+            digest = asset.get("digest") or ""
+            candidate = {
+                "version": match.group(1),
+                "tag": release.get("tag_name", ""),
+                "url": asset["browser_download_url"],
+                "size": asset.get("size") or 0,
+                # Decky checks the zip against this; empty skips the check
+                "hash": digest.removeprefix("sha256:") if digest.startswith("sha256:") else "",
+            }
+            if best is None or version_key(candidate["version"]) > version_key(best["version"]):
+                best = candidate
+    return best
+
+
 def pick_release(component, releases, allow_prerelease):
     best = None
     for release in releases:

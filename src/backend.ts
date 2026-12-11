@@ -144,3 +144,45 @@ export interface GithubStatus {
 }
 
 export const getGithubStatus = () => call<[], GithubStatus>("get_github_status");
+
+export interface SelfRelease {
+  version: string;
+  tag: string;
+  url: string;
+  size: number;
+  hash: string;
+}
+
+export interface SelfState {
+  enabled: boolean;
+  current: string | null;
+  latest: SelfRelease | null;
+  update_available: boolean;
+  error: string | null;
+}
+
+export const getSelfState = () => call<[], SelfState>("get_self_state");
+export const checkSelfUpdate = () => call<[], SelfState>("check_self_update");
+
+// Decky Loader's own websocket router; its store installs plugins through it too
+declare global {
+  // eslint-disable-next-line no-var
+  var DeckyBackend: { call<A extends unknown[], R>(route: string, ...args: A): Promise<R> };
+}
+
+const INSTALL_TYPE_UPDATE = 2;
+
+/**
+ * Hands the release zip to Decky, which asks the user to confirm, checks the SHA-256,
+ * replaces the plugin folder and reloads it. Settings live outside that folder and are kept.
+ * Decky finds the installed copy by its plugin.json name, so `name` must be the manifest's.
+ */
+export const installSelfUpdate = (name: string, release: SelfRelease) =>
+  window.DeckyBackend.call<[string, string, string, string, number], void>(
+    "utilities/install_plugin",
+    release.url,
+    name,
+    release.version,
+    release.hash,
+    INSTALL_TYPE_UPDATE,
+  );
