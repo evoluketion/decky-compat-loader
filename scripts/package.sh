@@ -18,6 +18,8 @@ npm run build
 mkdir -p "out/${folder}"
 cp -a package.json main.py py_modules dist "out/${folder}/"
 cp "${manifest}" "out/${folder}/plugin.json"
+# Plugin stores match an installed copy to its release by repository; the dev copy must not claim it
+if [[ -n "${DECKY_DEV:-}" ]]; then (cd "out/${folder}" && npm pkg delete repository); fi
 rm -f "out/${folder}"/dist/*.map
 find out -name __pycache__ -type d -prune -exec rm -rf {} +
 (cd out && zip -qr "${zipname}" "${folder}")
