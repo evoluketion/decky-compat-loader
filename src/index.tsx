@@ -306,13 +306,13 @@ export default definePlugin(() => {
       } else if (outcome === "done") {
         toaster.toast({ title: `${name} downloaded`, body: "Lepton installs it the next time the app starts" });
       } else if (outcome === "error") {
-        toaster.toast({ title: `${name} download failed`, body: "Open Decky Compat Loader for details" });
+        toaster.toast({ title: `${name} download failed`, body: `Open ${manifest.name} for details` });
       }
     },
   );
 
   const onAppUpdate = addEventListener<[string, string, string]>("dd_app_update_available", (_id, name, tag) => {
-    toaster.toast({ title: `${name} ${tag} available`, body: "Open Decky Compat Loader to update it" });
+    toaster.toast({ title: `${name} ${tag} available`, body: `Open ${manifest.name} to update it` });
   });
 
   return {
