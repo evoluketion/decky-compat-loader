@@ -37,6 +37,7 @@ HEADERS = {"Accept": "application/vnd.github+json", "User-Agent": "decky-compat-
 CHUNK = 1 << 20
 CHECK_INTERVAL = 6 * 60 * 60
 TICK = 60
+RELEASE_CACHE_SECONDS = 120
 APP_PREFIX = "app:"
 
 
@@ -72,6 +73,9 @@ class Plugin:
         self.last_check = 0.0
         # epoch seconds; no GitHub request is made before then
         self.rate_limited_until = 0.0
+        # (repo, per_page) -> (fetched at, releases); pattern and pre-release filtering happen after, so changing
+        # them reuses the list
+        self.release_cache = {}
         # path -> (size, mtime_ns, sha256), so state refreshes don't re-hash unchanged APKs
         self.apk_hashes = {}
         shutil.rmtree(WORK_DIR, ignore_errors=True)
@@ -220,6 +224,9 @@ class Plugin:
         return RateLimited(self._rate_limit_message())
 
     async def _fetch_releases(self, repo, per_page=30):
+        cached = self.release_cache.get((repo, per_page))
+        if cached and time.time() - cached[0] < RELEASE_CACHE_SECONDS:
+            return cached[1]
         if time.time() < self.rate_limited_until:
             raise RateLimited(self._rate_limit_message())
         timeout = aiohttp.ClientTimeout(total=20)
@@ -232,7 +239,9 @@ class Plugin:
                 if resp.status == 404:
                     raise RepoNotFound(f"Repository {repo} not found")
                 resp.raise_for_status()
-                return await resp.json()
+                releases = await resp.json()
+        self.release_cache[(repo, per_page)] = (time.time(), releases)
+        return releases
 
     async def _check(self, key):
         if key.startswith(APP_PREFIX):
