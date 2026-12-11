@@ -78,14 +78,33 @@ export interface AppState {
   latest: AppRelease | null;
   update_available: boolean;
   allow_prerelease: boolean;
+  compat_tool: string;
+  // Steam app id of the app's shortcut, as last recorded; Steam may have dropped it since
+  shortcut: number | null;
   error: string | null;
   busy: boolean;
   progress: Progress | null;
 }
 
+export interface CompatTool {
+  name: string;
+  label: string;
+  available: boolean;
+}
+
 export interface AppsState {
   default_dir: string;
   apps: AppState[];
+  compat_tools: CompatTool[];
+}
+
+export interface ShortcutSpec {
+  name: string;
+  exe: string;
+  startDir: string;
+  launchOptions: string;
+  compatTool: string;
+  existing: number[];
 }
 
 export interface AppsResult {
@@ -112,3 +131,8 @@ export const setAppPrerelease = (id: string, value: boolean) =>
   call<[string, boolean], AppsState>("set_app_prerelease", id, value);
 export const installApp = (id: string) => call<[string], AppsState>("install_app", id);
 export const cancelApp = (id: string) => call<[string], AppsState>("cancel_app", id);
+export const shortcutSpec = (id: string) => call<[string], ShortcutSpec | null>("shortcut_spec", id);
+export const setAppShortcut = (id: string, appid: number | null) =>
+  call<[string, number | null], AppsState>("set_app_shortcut", id, appid);
+export const setAppCompatTool = (id: string, tool: string) =>
+  call<[string, string], AppsState>("set_app_compat_tool", id, tool);

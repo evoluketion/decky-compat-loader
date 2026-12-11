@@ -366,10 +366,16 @@ class Plugin:
             "update_available": bool(latest) and (
                 status != "current" or (latest["tag"], latest["asset"]) != (installed.get("tag"), installed.get("asset"))),
             "allow_prerelease": app["allow_prerelease"],
+            "compat_tool": app.get("compat_tool") or apps.default_compat_tool(self._lepton14_installed()),
+            "shortcut": app.get("shortcut"),
             "error": self.errors.get(key),
             "busy": key in self.jobs,
             "progress": self.progress.get(key),
         }
+
+    @staticmethod
+    def _lepton14_installed():
+        return bool(installed(LEPTON14, HOME))
 
     def _apk_status(self, app):
         """missing, current (the file is the one recorded at install) or unknown."""
@@ -394,6 +400,7 @@ class Plugin:
         return {
             "default_dir": self.settings["android_dir"],
             "apps": [self._app_state(app_id) for app_id in ids],
+            "compat_tools": apps.compat_tools(self._lepton14_installed()),
         }
 
     async def get_apps_state(self):
@@ -447,9 +454,48 @@ class Plugin:
         await asyncio.to_thread(self._save_settings)
         return str(dest)
 
+    def _shortcut_spec(self, app_id):
+        """What the frontend needs to add the app to Steam, as the Armada Store does.
+
+        existing lists shortcuts already launching this APK, so one made elsewhere is reused.
+        """
+        app = self.settings["apps"][app_id]
+        path = apps.apk_path(app)
+        return {
+            "name": app["name"],
+            "exe": str(path),
+            "startDir": str(path.parent),
+            "launchOptions": apps.launch_options(),
+            "compatTool": app.get("compat_tool") or apps.default_compat_tool(self._lepton14_installed()),
+            "existing": apps.find_shortcuts(HOME, path),
+        }
+
     async def _app_done(self, app_id, outcome):
         app = self.settings["apps"][app_id]
-        await decky.emit("dd_app_done", app_id, app["name"], outcome)
+        spec = None
+        if outcome == "done" and not app.get("shortcut"):
+            spec = await asyncio.to_thread(self._shortcut_spec, app_id)
+        await decky.emit("dd_app_done", app_id, app["name"], outcome, spec)
+
+    async def shortcut_spec(self, app_id):
+        if app_id not in self.settings["apps"]:
+            return None
+        return await asyncio.to_thread(self._shortcut_spec, app_id)
+
+    async def set_app_shortcut(self, app_id, appid):
+        app = self.settings["apps"].get(app_id)
+        if app:
+            app["shortcut"] = int(appid) if appid else None
+            await asyncio.to_thread(self._save_settings)
+            await decky.emit("dd_state_changed", APP_PREFIX + app_id)
+        return await self.get_apps_state()
+
+    async def set_app_compat_tool(self, app_id, tool):
+        app = self.settings["apps"].get(app_id)
+        if app and tool in (apps.LEPTON14_TOOL, apps.ARMADA_LEPTON_TOOL):
+            app["compat_tool"] = tool
+            await asyncio.to_thread(self._save_settings)
+        return await self.get_apps_state()
 
     async def _result(self, error=None):
         return {"error": error, "state": await self.get_apps_state()}

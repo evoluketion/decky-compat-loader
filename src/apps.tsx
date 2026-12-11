@@ -5,6 +5,7 @@ import {
   DialogButton,
   DialogFooter,
   DialogHeader,
+  DropdownItem,
   Field,
   Focusable,
   ModalRoot,
@@ -19,8 +20,10 @@ import {
   AppState,
   AppsResult,
   AppsState,
+  CompatTool,
   Preview,
   Progress,
+  ShortcutSpec,
   addApp,
   cancelApp,
   editApp,
@@ -28,12 +31,28 @@ import {
   previewApp,
   removeApp,
   setAndroidDir,
+  setAppCompatTool,
   setAppPrerelease,
+  setAppShortcut,
+  shortcutSpec,
 } from "./backend";
 import { ProgressRow, RowHeader, indent, isActive, mb } from "./common";
+import { ensureShortcut, removeShortcut, setShortcutTool, shortcutExists } from "./steam";
 
 const note = { fontSize: "12px", opacity: 0.8, marginTop: "8px", wordBreak: "break-all" } as const;
 const footerRow = { display: "flex", gap: "8px", justifyContent: "flex-end" };
+
+/** Adds the app to Steam, or records the shortcut already there; returns null after telling the user why it failed. */
+export async function addToSteam(id: string, name: string, spec?: ShortcutSpec | null): Promise<AppsState | null> {
+  try {
+    spec ??= await shortcutSpec(id);
+    if (!spec) return null;
+    return await setAppShortcut(id, await ensureShortcut(spec));
+  } catch (e) {
+    toaster.toast({ title: `Could not add ${name} to Steam`, body: String(e) });
+    return null;
+  }
+}
 
 function previewText(preview: Preview): string {
   if (preview.error || !preview.release) return `⚠ ${preview.error ?? "No matching release"}`;
@@ -192,7 +211,7 @@ function RemoveModal({
     <ModalRoot closeModal={closeModal} onCancel={closeModal} bDestructiveWarning>
       <DialogHeader>{`Remove ${app.name}?`}</DialogHeader>
       <DialogBody>
-        <div>{`Stops updating ${app.name} here. "Delete files" also deletes ${app.path}.`}</div>
+        <div>{`Stops updating ${app.name} here. "Delete files" also deletes ${app.path} and its Steam shortcut.`}</div>
       </DialogBody>
       <DialogFooter>
         <Focusable style={footerRow} flow-children="horizontal">
@@ -210,6 +229,7 @@ function AppRow({
   expanded,
   onToggle,
   defaultDir,
+  compatTools,
   onState,
 }: {
   app: AppState;
@@ -217,10 +237,12 @@ function AppRow({
   expanded: boolean;
   onToggle: () => void;
   defaultDir: string;
+  compatTools: CompatTool[];
   onState: (s: AppsState) => void;
 }) {
   const { latest } = app;
   const active = isActive(app.busy, progress);
+  const inSteam = shortcutExists(app.shortcut);
 
   let action = "Reinstall";
   if (app.status === "missing") action = "Install";
@@ -274,6 +296,44 @@ function AppRow({
             />
           </PanelSectionRow>
           <PanelSectionRow>
+            <DropdownItem
+              label="Compatibility tool"
+              description="Each Lepton keeps its own app data."
+              bottomSeparator="none"
+              rgOptions={compatTools.map((t) => ({
+                data: t.name,
+                label: t.available ? t.label : `${t.label} (not installed)`,
+              }))}
+              selectedOption={app.compat_tool}
+              onChange={async (option) => {
+                onState(await setAppCompatTool(app.id, option.data));
+                setShortcutTool(app.shortcut, option.data);
+              }}
+            />
+          </PanelSectionRow>
+          {inSteam ? (
+            <PanelSectionRow>
+              <Field label="Steam" bottomSeparator="none">
+                In library
+              </Field>
+            </PanelSectionRow>
+          ) : (
+            app.status !== "missing" && (
+              <PanelSectionRow>
+                <ButtonItem
+                  layout="below"
+                  bottomSeparator="none"
+                  onClick={async () => {
+                    const next = await addToSteam(app.id, app.name);
+                    if (next) onState(next);
+                  }}
+                >
+                  Add to Steam
+                </ButtonItem>
+              </PanelSectionRow>
+            )
+          )}
+          <PanelSectionRow>
             <ButtonItem
               layout="below"
               bottomSeparator="none"
@@ -293,6 +353,7 @@ function AppRow({
                   <RemoveModal
                     app={app}
                     onRemove={async (deleteFiles) => {
+                      if (deleteFiles) removeShortcut(app.shortcut);
                       const result = await removeApp(app.id, deleteFiles);
                       onState(result.state);
                       if (result.error) toaster.toast({ title: `Could not remove ${app.name}`, body: result.error });
@@ -333,6 +394,7 @@ export function AppsSection({
           expanded={expanded === app.key}
           onToggle={() => onToggle(app.key)}
           defaultDir={state.default_dir}
+          compatTools={state.compat_tools}
           onState={onState}
         />
       ))}

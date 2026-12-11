@@ -11,12 +11,13 @@ import {
 } from "@decky/ui";
 import { useCallback, useEffect, useState } from "react";
 import { version } from "../package.json";
-import { AppsSection } from "./apps";
+import { AppsSection, addToSteam } from "./apps";
 import {
   AppsState,
   ComponentKey,
   ComponentState,
   Progress,
+  ShortcutSpec,
   State,
   cancelInstall,
   checkUpdates,
@@ -294,13 +295,20 @@ export default definePlugin(() => {
     toaster.toast({ title: `${label} ${latest} available`, body: "Open Decky Compat Loader to install it" });
   });
 
-  const onAppDone = addEventListener<[string, string, Progress["stage"]]>("dd_app_done", (_id, name, outcome) => {
-    if (outcome === "done") {
-      toaster.toast({ title: `${name} downloaded`, body: "Lepton installs it the next time the app starts" });
-    } else if (outcome === "error") {
-      toaster.toast({ title: `${name} download failed`, body: "Open Decky Compat Loader for details" });
-    }
-  });
+  const onAppDone = addEventListener<[string, string, Progress["stage"], ShortcutSpec | null]>(
+    "dd_app_done",
+    async (id, name, outcome, spec) => {
+      if (outcome === "done" && spec) {
+        if (await addToSteam(id, name, spec)) {
+          toaster.toast({ title: `${name} added to Steam`, body: "Lepton installs it the first time it starts" });
+        }
+      } else if (outcome === "done") {
+        toaster.toast({ title: `${name} downloaded`, body: "Lepton installs it the next time the app starts" });
+      } else if (outcome === "error") {
+        toaster.toast({ title: `${name} download failed`, body: "Open Decky Compat Loader for details" });
+      }
+    },
+  );
 
   const onAppUpdate = addEventListener<[string, string, string]>("dd_app_update_available", (_id, name, tag) => {
     toaster.toast({ title: `${name} ${tag} available`, body: "Open Decky Compat Loader to update it" });

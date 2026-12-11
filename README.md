@@ -2,8 +2,8 @@
 
 <img width="1920" height="1080" alt="20261130131052_1" src="https://github.com/user-attachments/assets/28d20d88-dc48-49ee-900a-70a60e75dd54" />
 
-Decky plugin that installs and updates DroidDeck Proton, DroidDeck Turnip and Lepton 14 (Armada) from
-GitHub releases.
+Decky plugin that installs and updates DroidDeck Proton, DroidDeck Turnip, Lepton 14 (Armada) and
+Android apps from GitHub releases.
 
 | Component | Source | Installed to |
 |---|---|---|
@@ -16,6 +16,24 @@ release's `.sha512sum` / `.sha256` file before anything is installed. Older vers
 in place so games pinned to them keep working. Lepton 14 (Armada) is the exception: it is one folder,
 replaced on each update, because Steam ties apps to the tool's name. It runs on Steam's own Lepton 14
 (app 5181730), which the panel offers to install when it is missing.
+
+## Android apps
+
+Add an app with its GitHub repository (`owner/repo` or a link), a pattern for the APK in its releases
+(`*` matches anything, such as `MyApp-*-arm64-v8a.apk`), a name and a folder. The pattern has to match
+exactly one APK per release; "Check pattern" shows what it matches. The APK is saved as
+`<folder>/<name>/<name>.apk`, with the folder defaulting to `~/roms/android`. Changing the default only
+affects apps added afterwards, and an app's name and folder are fixed once it is added.
+
+Updates overwrite that file. Lepton notices the APK changed the next time the app starts and reinstalls
+it, keeping the app's data. The newest release by publish date counts as the latest, and downloads are
+checked against the SHA-256 GitHub publishes for each release file.
+
+After the first download the app is added to Steam with Lepton 14 (Armada) as its compatibility tool
+(Armada's own Lepton when Lepton 14 is not installed), which can be changed per app. A Steam shortcut
+that already launches the same APK, such as one made with the Armada Store, is reused and keeps its
+compatibility tool. Removing an app stops updating it; "Delete files" also deletes the APK and its
+shortcut.
 
 ## Build
 
