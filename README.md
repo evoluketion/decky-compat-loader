@@ -24,3 +24,17 @@ replaced on each update, because Steam ties apps to the tool's name. It runs on 
 
 Install the zip from Decky's Developer settings ("Install plugin from ZIP"), or copy
 `out/decky-compat-loader/` to `~/homebrew/plugins/` and restart `plugin_loader`.
+
+## Development build
+
+    ./scripts/package.sh --dev              # -> out/decky-compat-loader-dev-v<version>.zip
+    ./scripts/deploy-dev.sh user@host       # build it and copy it to a device over SSH
+
+The dev build is called "Decky Compat Loader (Dev)" and lives in `decky-compat-loader-dev`, so it
+installs as its own entry with its own settings and leaves the released plugin alone. The first
+`deploy-dev.sh` run prints a one-time `sudo` command that hands the dev folder to the SSH user;
+after that it copies with `rsync` and asks for `sudo` only to restart `plugin_loader`.
+
+Both builds manage the same compatibility tool folders, so installing a component from both
+overwrites the same files. Disable the released plugin while testing to avoid duplicate toasts and
+update checks.
