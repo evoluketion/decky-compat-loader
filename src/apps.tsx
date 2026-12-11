@@ -1,4 +1,4 @@
-import { FileSelectionType, openFilePicker, toaster } from "@decky/api";
+import { FileSelectionType, addEventListener, openFilePicker, removeEventListener, toaster } from "@decky/api";
 import {
   ButtonItem,
   DialogBody,
@@ -15,7 +15,7 @@ import {
   ToggleField,
   showModal,
 } from "@decky/ui";
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   AppState,
   AppsResult,
@@ -28,6 +28,7 @@ import {
   browseStart,
   cancelApp,
   editApp,
+  getAppsState,
   installApp,
   previewApp,
   removeApp,
@@ -37,7 +38,7 @@ import {
   setAppShortcut,
   shortcutSpec,
 } from "./backend";
-import { ProgressRow, RowHeader, indent, isActive, mb } from "./common";
+import { ProgressRow, RowHeader, isActive, mb } from "./common";
 import { ensureShortcut, removeShortcut, setShortcutTool, shortcutExists } from "./steam";
 
 const note = { fontSize: "12px", opacity: 0.8, marginTop: "8px", wordBreak: "break-all" } as const;
@@ -253,150 +254,178 @@ function RemoveModal({
   );
 }
 
+function statusText(app: AppState): string {
+  if (app.error) return `⚠ ${app.error}`;
+  if (app.status === "missing") return "Not downloaded";
+  const current = app.current ?? "Unknown version";
+  return app.update_available && app.latest ? `${current} → ${app.latest.tag}` : current;
+}
+
+/** One app's settings. Keeps itself current while open, since downloads and Steam can change it underneath. */
+function AppDetailsModal({
+  closeModal,
+  app: initial,
+  defaultDir,
+  compatTools,
+  onState,
+}: {
+  closeModal?: () => void;
+  app: AppState;
+  defaultDir: string;
+  compatTools: CompatTool[];
+  onState: (s: AppsState) => void;
+}) {
+  const [app, setApp] = useState(initial);
+  const apply = useCallback(
+    (s: AppsState) => {
+      onState(s);
+      const next = s.apps.find((a) => a.id === initial.id);
+      if (next) setApp(next);
+    },
+    [initial.id, onState],
+  );
+
+  useEffect(() => {
+    const listener = addEventListener<[string]>("dd_state_changed", (key) => {
+      if (key === initial.key) getAppsState().then(apply).catch(() => {});
+    });
+    return () => removeEventListener("dd_state_changed", listener);
+  }, [initial.key, apply]);
+
+  const { latest } = app;
+  const inSteam = shortcutExists(app.shortcut);
+
+  return (
+    <ModalRoot closeModal={closeModal} onCancel={closeModal}>
+      <DialogHeader>{app.name}</DialogHeader>
+      <DialogBody>
+        <Field focusable label="Installed" bottomSeparator="none">
+          {statusText(app)}
+        </Field>
+        <Field
+          focusable
+          label="Latest"
+          bottomSeparator="none"
+          description={latest ? `${latest.asset} · ${mb(latest.size)}` : undefined}
+        >
+          {latest ? `${latest.tag}${latest.prerelease ? " (pre-release)" : ""}` : "Unknown"}
+        </Field>
+        <Field focusable label="Repository" bottomSeparator="none">
+          {app.repo}
+        </Field>
+        <Field focusable label="Pattern" bottomSeparator="none">
+          {app.pattern}
+        </Field>
+        <Field focusable label="Saved as" bottomSeparator="none" description={app.path} />
+        <ToggleField
+          label="Allow pre-releases"
+          bottomSeparator="none"
+          checked={app.allow_prerelease}
+          disabled={app.busy}
+          onChange={async (value) => apply(await setAppPrerelease(app.id, value))}
+        />
+        <DropdownItem
+          label="Compatibility tool"
+          description="Each Lepton keeps its own app data."
+          bottomSeparator="none"
+          rgOptions={compatTools.map((t) => ({
+            data: t.name,
+            label: t.available ? t.label : `${t.label} (not installed)`,
+          }))}
+          selectedOption={app.compat_tool}
+          onChange={async (option) => {
+            apply(await setAppCompatTool(app.id, option.data));
+            setShortcutTool(app.shortcut, option.data);
+          }}
+        />
+        {inSteam ? (
+          <Field focusable label="Steam" bottomSeparator="none">
+            In library
+          </Field>
+        ) : (
+          app.status !== "missing" && (
+            <ButtonItem
+              layout="below"
+              bottomSeparator="none"
+              onClick={async () => {
+                const next = await addToSteam(app.id, app.name);
+                if (next) apply(next);
+              }}
+            >
+              Add to Steam
+            </ButtonItem>
+          )
+        )}
+      </DialogBody>
+      <DialogFooter>
+        <Focusable style={footerRow} flow-children="horizontal">
+          <DialogButton
+            disabled={app.busy}
+            onClick={() => showModal(<AppModal app={app} defaultDir={defaultDir} onState={apply} />)}
+          >
+            Edit
+          </DialogButton>
+          <DialogButton
+            disabled={app.busy}
+            onClick={() => {
+              closeModal?.();
+              showModal(
+                <RemoveModal
+                  app={app}
+                  onRemove={async (deleteFiles) => {
+                    if (deleteFiles) removeShortcut(app.shortcut);
+                    const result = await removeApp(app.id, deleteFiles);
+                    onState(result.state);
+                    if (result.error) toaster.toast({ title: `Could not remove ${app.name}`, body: result.error });
+                  }}
+                />,
+              );
+            }}
+          >
+            Remove
+          </DialogButton>
+          <DialogButton onClick={closeModal}>Close</DialogButton>
+        </Focusable>
+      </DialogFooter>
+    </ModalRoot>
+  );
+}
+
 function AppRow({
   app,
   progress,
-  expanded,
-  onToggle,
   defaultDir,
   compatTools,
   onState,
 }: {
   app: AppState;
   progress: Progress | null;
-  expanded: boolean;
-  onToggle: () => void;
   defaultDir: string;
   compatTools: CompatTool[];
   onState: (s: AppsState) => void;
 }) {
-  const { latest } = app;
   const active = isActive(app.busy, progress);
-  const inSteam = shortcutExists(app.shortcut);
 
   let action = "Reinstall";
   if (app.status === "missing") action = "Install";
   else if (app.update_available) action = "Update ●";
 
-  let status = app.status === "missing" ? "Not downloaded" : (app.current ?? "Unknown version");
-  if (app.status !== "missing" && app.update_available && latest) status += ` → ${latest.tag}`;
-  if (app.error) status = `⚠ ${app.error}`;
-
   return (
     <>
       <RowHeader
         label={app.name}
-        status={status}
-        expanded={expanded}
-        onToggle={onToggle}
+        status={statusText(app)}
+        onToggle={() =>
+          showModal(<AppDetailsModal app={app} defaultDir={defaultDir} compatTools={compatTools} onState={onState} />)
+        }
         progress={progress}
         active={active}
         onCancel={async () => onState(await cancelApp(app.id))}
         action={action}
-        actionDisabled={!latest || app.busy}
+        actionDisabled={!app.latest || app.busy}
         onAction={async () => onState(await installApp(app.id))}
       />
       {active && <ProgressRow progress={progress!} installing="Checking and saving the APK" />}
-      {expanded && (
-        <div style={indent}>
-          <PanelSectionRow>
-            <Field label="Repository" bottomSeparator="none">
-              {app.repo}
-            </Field>
-          </PanelSectionRow>
-          <PanelSectionRow>
-            <Field
-              label="Pattern"
-              bottomSeparator="none"
-              description={latest ? `${latest.asset} · ${latest.tag} · ${mb(latest.size)}` : undefined}
-            >
-              {app.pattern}
-            </Field>
-          </PanelSectionRow>
-          <PanelSectionRow>
-            <Field label="Saved as" bottomSeparator="none" description={app.path} />
-          </PanelSectionRow>
-          <PanelSectionRow>
-            <ToggleField
-              label="Allow pre-releases"
-              bottomSeparator="none"
-              checked={app.allow_prerelease}
-              disabled={app.busy}
-              onChange={async (value) => onState(await setAppPrerelease(app.id, value))}
-            />
-          </PanelSectionRow>
-          <PanelSectionRow>
-            <DropdownItem
-              label="Compatibility tool"
-              description="Each Lepton keeps its own app data."
-              bottomSeparator="none"
-              rgOptions={compatTools.map((t) => ({
-                data: t.name,
-                label: t.available ? t.label : `${t.label} (not installed)`,
-              }))}
-              selectedOption={app.compat_tool}
-              onChange={async (option) => {
-                onState(await setAppCompatTool(app.id, option.data));
-                setShortcutTool(app.shortcut, option.data);
-              }}
-            />
-          </PanelSectionRow>
-          {inSteam ? (
-            <PanelSectionRow>
-              <Field label="Steam" bottomSeparator="none">
-                In library
-              </Field>
-            </PanelSectionRow>
-          ) : (
-            app.status !== "missing" && (
-              <PanelSectionRow>
-                <ButtonItem
-                  layout="below"
-                  bottomSeparator="none"
-                  onClick={async () => {
-                    const next = await addToSteam(app.id, app.name);
-                    if (next) onState(next);
-                  }}
-                >
-                  Add to Steam
-                </ButtonItem>
-              </PanelSectionRow>
-            )
-          )}
-          <PanelSectionRow>
-            <ButtonItem
-              layout="below"
-              bottomSeparator="none"
-              disabled={app.busy}
-              onClick={() => showModal(<AppModal app={app} defaultDir={defaultDir} onState={onState} />)}
-            >
-              Edit repository or pattern
-            </ButtonItem>
-          </PanelSectionRow>
-          <PanelSectionRow>
-            <ButtonItem
-              layout="below"
-              bottomSeparator="none"
-              disabled={app.busy}
-              onClick={() =>
-                showModal(
-                  <RemoveModal
-                    app={app}
-                    onRemove={async (deleteFiles) => {
-                      if (deleteFiles) removeShortcut(app.shortcut);
-                      const result = await removeApp(app.id, deleteFiles);
-                      onState(result.state);
-                      if (result.error) toaster.toast({ title: `Could not remove ${app.name}`, body: result.error });
-                    }}
-                  />,
-                )
-              }
-            >
-              Remove
-            </ButtonItem>
-          </PanelSectionRow>
-        </div>
-      )}
     </>
   );
 }
@@ -404,14 +433,10 @@ function AppRow({
 export function AppsSection({
   state,
   progress,
-  expanded,
-  onToggle,
   onState,
 }: {
   state: AppsState;
   progress: Record<string, Progress>;
-  expanded: string | null;
-  onToggle: (key: string) => void;
   onState: (s: AppsState) => void;
 }) {
   return (
@@ -421,8 +446,6 @@ export function AppsSection({
           key={app.id}
           app={app}
           progress={progress[app.key] ?? null}
-          expanded={expanded === app.key}
-          onToggle={() => onToggle(app.key)}
           defaultDir={state.default_dir}
           compatTools={state.compat_tools}
           onState={onState}

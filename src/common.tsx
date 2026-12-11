@@ -20,7 +20,10 @@ const ellipsis = { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "elli
 export const isActive = (busy: boolean, progress: Progress | null) =>
   busy && !!progress && !["done", "cancelled", "error"].includes(progress.stage);
 
-/** The name opens the row's settings; the button beside it does the main action, or cancels a download. */
+/**
+ * The name opens the row's settings (inline when `expanded` is given, otherwise in a popup); the button beside it
+ * does the main action, or cancels a download.
+ */
 export function RowHeader({
   label,
   status,
@@ -35,7 +38,7 @@ export function RowHeader({
 }: {
   label: string;
   status: string;
-  expanded: boolean;
+  expanded?: boolean;
   onToggle: () => void;
   progress: Progress | null;
   active: boolean;
@@ -48,7 +51,7 @@ export function RowHeader({
     <PanelSectionRow>
       <Focusable style={{ display: "flex", gap: "6px", margin: "6px 0" }} flow-children="horizontal">
         <DialogButton style={{ flex: 1, minWidth: 0, padding: "6px 10px", textAlign: "left" }} onClick={onToggle}>
-          <div style={{ fontSize: "14px", ...ellipsis }}>{`${expanded ? "▾" : "▸"} ${label}`}</div>
+          <div style={{ fontSize: "14px", ...ellipsis }}>{expanded === undefined ? label : `${expanded ? "▾" : "▸"} ${label}`}</div>
           <div style={{ fontSize: "11px", opacity: 0.7, ...ellipsis }}>{status}</div>
         </DialogButton>
         {active ? (

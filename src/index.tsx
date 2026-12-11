@@ -264,7 +264,7 @@ function Content() {
         ))}
       </PanelSection>
       {apps && (
-        <AppsSection state={apps} progress={progress} expanded={expanded} onToggle={toggle} onState={applyApps} />
+        <AppsSection state={apps} progress={progress} onState={applyApps} />
       )}
       <PanelSection>
         <div style={{ textAlign: "center", fontSize: "12px", opacity: 0.6 }}>{`${manifest.name} v${version}`}</div>
