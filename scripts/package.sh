@@ -1,14 +1,24 @@
 #!/bin/bash
 # Build and zip the plugin in the layout Decky's "Install plugin from ZIP" expects.
 # The folder inside stays unversioned: Decky keys plugin settings by folder name.
+# --dev builds "Decky Compat Loader (Dev)" into its own folder, so it installs beside the release.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+folder="decky-compat-loader"
+manifest="plugin.json"
+if [[ "${1:-}" == "--dev" ]]; then
+    folder="decky-compat-loader-dev"
+    manifest="out/dev-manifest/plugin.json"
+    export DECKY_DEV=1
+fi
 version="$(node -p 'require("./package.json").version')"
-zipname="decky-compat-loader-v${version}.zip"
+zipname="${folder}-v${version}.zip"
+rm -rf out
 npm run build
-rm -rf out && mkdir -p out/decky-compat-loader
-cp -a plugin.json package.json main.py py_modules dist out/decky-compat-loader/
-rm -f out/decky-compat-loader/dist/*.map
+mkdir -p "out/${folder}"
+cp -a package.json main.py py_modules dist "out/${folder}/"
+cp "${manifest}" "out/${folder}/plugin.json"
+rm -f "out/${folder}"/dist/*.map
 find out -name __pycache__ -type d -prune -exec rm -rf {} +
-(cd out && zip -qr "${zipname}" decky-compat-loader)
+(cd out && zip -qr "${zipname}" "${folder}")
 echo "out/${zipname}"

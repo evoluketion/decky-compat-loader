@@ -13,6 +13,7 @@ import {
   staticClasses,
 } from "@decky/ui";
 import { useCallback, useEffect, useState } from "react";
+import manifest from "@decky/manifest";
 import { version } from "../package.json";
 import {
   ComponentKey,
@@ -295,7 +296,7 @@ function Content() {
         ))}
       </PanelSection>
       <PanelSection>
-        <div style={{ textAlign: "center", fontSize: "12px", opacity: 0.6 }}>Decky Compat Loader v{version}</div>
+        <div style={{ textAlign: "center", fontSize: "12px", opacity: 0.6 }}>{`${manifest.name} v${version}`}</div>
       </PanelSection>
     </>
   );
@@ -314,18 +315,18 @@ export default definePlugin(() => {
         body: "Pick it under Drivers in Armada Control's Compatibility tab",
       });
     } else if (p.stage === "error") {
-      toaster.toast({ title: `${label} install failed`, body: "Open Decky Compat Loader for details" });
+      toaster.toast({ title: `${label} install failed`, body: `Open ${manifest.name} for details` });
     }
   });
 
   const onUpdate = addEventListener<[ComponentKey, string]>("dd_update_available", (key, latest) => {
     const label = LABELS[key];
-    toaster.toast({ title: `${label} ${latest} available`, body: "Open Decky Compat Loader to install it" });
+    toaster.toast({ title: `${label} ${latest} available`, body: `Open ${manifest.name} to install it` });
   });
 
   return {
-    name: "Decky Compat Loader",
-    titleView: <div className={staticClasses.Title}>Decky Compat Loader</div>,
+    name: manifest.name,
+    titleView: <div className={staticClasses.Title}>{manifest.name}</div>,
     content: <Content />,
     icon: (
       <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none"
