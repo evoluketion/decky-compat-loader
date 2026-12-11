@@ -59,3 +59,81 @@ export const install = (key: ComponentKey) => call<[ComponentKey], State>("insta
 export const removeOldVersions = (key: ComponentKey) =>
   call<[ComponentKey], State>("remove_old_versions", key);
 export const cancelInstall = (key: ComponentKey) => call<[ComponentKey], State>("cancel_install", key);
+
+export interface AppRelease extends Release {
+  digest: string | null;
+}
+
+export interface AppState {
+  id: string;
+  key: string;
+  name: string;
+  repo: string;
+  pattern: string;
+  dir: string;
+  path: string;
+  // "current" means the file on disk is the one this plugin installed
+  status: "missing" | "current" | "unknown";
+  current: string | null;
+  latest: AppRelease | null;
+  update_available: boolean;
+  allow_prerelease: boolean;
+  compat_tool: string;
+  // Steam app id of the app's shortcut, as last recorded; Steam may have dropped it since
+  shortcut: number | null;
+  error: string | null;
+  busy: boolean;
+  progress: Progress | null;
+}
+
+export interface CompatTool {
+  name: string;
+  label: string;
+  available: boolean;
+}
+
+export interface AppsState {
+  default_dir: string;
+  apps: AppState[];
+  compat_tools: CompatTool[];
+}
+
+export interface ShortcutSpec {
+  name: string;
+  exe: string;
+  startDir: string;
+  launchOptions: string;
+  compatTool: string;
+  existing: number[];
+}
+
+export interface AppsResult {
+  error: string | null;
+  state: AppsState;
+}
+
+export interface Preview {
+  error: string | null;
+  release: AppRelease | null;
+}
+
+export const getAppsState = () => call<[], AppsState>("get_apps_state");
+export const previewApp = (repo: string, pattern: string, allowPrerelease = false) =>
+  call<[string, string, boolean], Preview>("preview_app", repo, pattern, allowPrerelease);
+export const addApp = (repo: string, pattern: string, name: string, folder: string) =>
+  call<[string, string, string, string], AppsResult>("add_app", repo, pattern, name, folder);
+export const editApp = (id: string, repo: string, pattern: string) =>
+  call<[string, string, string], AppsResult>("edit_app", id, repo, pattern);
+export const removeApp = (id: string, deleteFiles: boolean) =>
+  call<[string, boolean], AppsResult>("remove_app", id, deleteFiles);
+export const browseStart = (folder: string) => call<[string], string>("browse_start", folder);
+export const setAndroidDir = (folder: string) => call<[string], AppsResult>("set_android_dir", folder);
+export const setAppPrerelease = (id: string, value: boolean) =>
+  call<[string, boolean], AppsState>("set_app_prerelease", id, value);
+export const installApp = (id: string) => call<[string], AppsState>("install_app", id);
+export const cancelApp = (id: string) => call<[string], AppsState>("cancel_app", id);
+export const shortcutSpec = (id: string) => call<[string], ShortcutSpec | null>("shortcut_spec", id);
+export const setAppShortcut = (id: string, appid: number | null) =>
+  call<[string, number | null], AppsState>("set_app_shortcut", id, appid);
+export const setAppCompatTool = (id: string, tool: string) =>
+  call<[string, string], AppsState>("set_app_compat_tool", id, tool);
