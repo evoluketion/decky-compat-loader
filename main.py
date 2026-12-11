@@ -23,6 +23,8 @@ from decky_compat.components import (
     installed,
     parse_checksum,
     pick_release,
+    pick_self_release,
+    repo_from_url,
     remove_old_proton,
     steam_app_installed,
     target_dir,
@@ -39,6 +41,16 @@ CHECK_INTERVAL = 6 * 60 * 60
 TICK = 60
 RELEASE_CACHE_SECONDS = 120
 APP_PREFIX = "app:"
+SELF_KEY = "plugin"
+
+
+def _package_info():
+    """name, version and owner/repo from the installed package.json. The dev build has no repository."""
+    try:
+        package = json.loads((Path(decky.DECKY_PLUGIN_DIR) / "package.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None, None, None
+    return package.get("name"), package.get("version"), repo_from_url(package.get("repository"))
 
 
 def _ssl_context():
@@ -79,6 +91,9 @@ class Plugin:
         # path -> (size, mtime_ns, sha256), so state refreshes don't re-hash unchanged APKs
         self.apk_hashes = {}
         shutil.rmtree(WORK_DIR, ignore_errors=True)
+        self.package_name, self.version, self.self_repo = _package_info()
+        self.self_latest = None
+        self.self_error = None
         self.background = asyncio.get_running_loop().create_task(self._background())
 
     async def _unload(self):
@@ -99,7 +114,7 @@ class Plugin:
                 {k: bool(v) for k, v in data.get("allow_prerelease", {}).items() if k in COMPONENTS})
             defaults["notified"].update(
                 {k: str(v) for k, v in data.get("notified", {}).items()
-                 if k in COMPONENTS or k.startswith(APP_PREFIX)})
+                 if k in COMPONENTS or k == SELF_KEY or k.startswith(APP_PREFIX)})
             if isinstance(data.get("android_dir"), str):
                 defaults["android_dir"] = data["android_dir"]
             for app_id, app in (data.get("apps") or {}).items():
@@ -171,7 +186,8 @@ class Plugin:
         return [APP_PREFIX + app_id for app_id in self.settings["apps"]]
 
     async def _check_all(self):
-        results = await asyncio.gather(*(self._check(key) for key in [*COMPONENTS, *self._app_keys()]))
+        results = await asyncio.gather(
+            self._check_self(), *(self._check(key) for key in [*COMPONENTS, *self._app_keys()]))
         if all(results):
             self.last_check = time.time()
         return all(results)
@@ -182,6 +198,7 @@ class Plugin:
         while True:
             try:
                 if time.time() - self.last_check >= CHECK_INTERVAL and await self._check_all():
+                    await self._notify_self_update()
                     await self._notify_updates()
                     await self._notify_app_updates()
                     for key in [*COMPONENTS, *self._app_keys()]:
@@ -207,6 +224,50 @@ class Plugin:
             await decky.emit("dd_update_available", key, version)
         if changed:
             await asyncio.to_thread(self._save_settings)
+
+    def _self_state(self):
+        latest = self.self_latest
+        return {
+            "enabled": bool(self.self_repo and self.package_name and self.version),
+            "current": self.version,
+            "latest": latest,
+            "update_available": bool(latest and self.version) and (
+                version_key(latest["version"]) > version_key(self.version)),
+            "error": self.self_error,
+        }
+
+    async def get_self_state(self):
+        return self._self_state()
+
+    async def check_self_update(self):
+        await self._check_self()
+        return self._self_state()
+
+    async def _check_self(self):
+        if not self._self_state()["enabled"]:
+            return True
+        try:
+            self.self_latest = pick_self_release(await self._fetch_releases(self.self_repo), self.package_name)
+            self.self_error = None
+            return True
+        except RateLimited:
+            return False
+        except Exception as exc:
+            decky.logger.warning(f"plugin update check failed: {exc}")
+            self.self_error = f"Update check failed: {exc}"
+            return False
+
+    async def _notify_self_update(self):
+        state = self._self_state()
+        if not state["update_available"]:
+            return
+        version = state["latest"]["version"]
+        if self.settings["notified"].get(SELF_KEY) == version:
+            return
+        self.settings["notified"][SELF_KEY] = version
+        await asyncio.to_thread(self._save_settings)
+        await decky.emit("dd_self_update_available", version)
+        await decky.emit("dd_state_changed", SELF_KEY)
 
     def _rate_limit_message(self):
         resume = time.strftime("%H:%M", time.localtime(self.rate_limited_until))

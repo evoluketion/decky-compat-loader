@@ -22,6 +22,12 @@ requests an hour, one per component or app per check, so a repo checked in the l
 that result. If the limit is reached anyway, checks pause until GitHub's reset time, shown under the
 button, and the last known versions stay on screen.
 
+The plugin checks its own releases the same way. When a newer
+`decky-compat-loader-v<version>.zip` is out, a notification appears and the panel shows an update
+button that hands the zip to Decky's installer. Decky asks you to confirm, checks the zip against
+GitHub's SHA-256, replaces the plugin and reloads it. Settings and the app list are kept. The dev
+build has no `repository` in its `package.json`, so it never offers to update itself.
+
 ## Android apps
 
 Add an app with its GitHub repository (`owner/repo` or a link), a pattern for the APK in its releases

@@ -18,14 +18,17 @@ import {
   ComponentKey,
   ComponentState,
   Progress,
+  SelfState,
   ShortcutSpec,
   State,
   cancelInstall,
   checkUpdates,
+  getSelfState,
   getAppsState,
   getGithubStatus,
   getState,
   install,
+  installSelfUpdate,
   removeOldVersions,
   setAllowPrerelease,
 } from "./backend";
@@ -176,6 +179,33 @@ function ComponentRow({
   );
 }
 
+function SelfUpdateRow({ state }: { state: SelfState }) {
+  const [starting, setStarting] = useState(false);
+  const { latest } = state;
+  if (!state.update_available || !latest) return null;
+  return (
+    <PanelSectionRow>
+      <ButtonItem
+        layout="below"
+        disabled={starting}
+        description={`Installed v${state.current}. Decky asks you to confirm, then reloads the plugin.`}
+        onClick={async () => {
+          setStarting(true);
+          try {
+            await installSelfUpdate(manifest.name, latest);
+          } catch (e) {
+            toaster.toast({ title: `${manifest.name} update failed`, body: String(e) });
+          } finally {
+            setStarting(false);
+          }
+        }}
+      >
+        {`Update ${manifest.name} to v${latest.version} ●`}
+      </ButtonItem>
+    </PanelSectionRow>
+  );
+}
+
 function Content() {
   const [state, setState] = useState<State | null>(null);
   const [apps, setApps] = useState<AppsState | null>(null);
@@ -183,6 +213,7 @@ function Content() {
   const [checking, setChecking] = useState(false);
   const [limitedUntil, setLimitedUntil] = useState<number | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [selfState, setSelfState] = useState<SelfState | null>(null);
 
   const mergeProgress = useCallback((items: { key: string; progress: Progress | null }[]) => {
     setProgress((prev) => {
@@ -213,6 +244,7 @@ function Content() {
   const refresh = useCallback(() => {
     getState().then(applyState).catch(() => {});
     getAppsState().then(applyApps).catch(() => {});
+    getSelfState().then(setSelfState).catch(() => {});
     refreshStatus();
   }, [applyState, applyApps, refreshStatus]);
 
@@ -221,6 +253,7 @@ function Content() {
     try {
       applyState(await checkUpdates());
       applyApps(await getAppsState());
+      setSelfState(await getSelfState());
       lastCheck = Date.now();
     } finally {
       setChecking(false);
@@ -279,6 +312,7 @@ function Content() {
             {checking ? "Checking…" : "Check for updates"}
           </ButtonItem>
         </PanelSectionRow>
+        {selfState && <SelfUpdateRow state={selfState} />}
       </PanelSection>
       <PanelSection>
         {ORDER.map((key) => (
@@ -325,6 +359,10 @@ export default definePlugin(() => {
     toaster.toast({ title: `${label} ${latest} available`, body: `Open ${manifest.name} to install it` });
   });
 
+  const onSelfUpdate = addEventListener<[string]>("dd_self_update_available", (latest) => {
+    toaster.toast({ title: `${manifest.name} v${latest} available`, body: `Open ${manifest.name} to update it` });
+  });
+
   const onAppDone = addEventListener<[string, string, Progress["stage"], ShortcutSpec | null]>(
     "dd_app_done",
     async (id, name, outcome, spec) => {
@@ -359,6 +397,7 @@ export default definePlugin(() => {
     onDismount() {
       removeEventListener("dd_progress", onProgress);
       removeEventListener("dd_update_available", onUpdate);
+      removeEventListener("dd_self_update_available", onSelfUpdate);
       removeEventListener("dd_app_done", onAppDone);
       removeEventListener("dd_app_update_available", onAppUpdate);
     },
