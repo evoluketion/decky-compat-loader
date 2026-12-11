@@ -53,6 +53,9 @@ def parse_dir(text, home):
         text = str(home) + text[1:]
     if not text.startswith("/") or "\x00" in text:
         raise ValueError("Folder should be an absolute path or start with ~/")
+    # Lepton hands the APK's folder to podman -v, which splits on these
+    if ":" in text or "," in text:
+        raise ValueError("Folder can't contain : or ,")
     path = os.path.normpath(text)
     if path == "/":
         raise ValueError("Pick a folder other than /")
