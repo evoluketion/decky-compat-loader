@@ -143,8 +143,8 @@ function AppModal({
       <DialogHeader>{app ? `Edit ${app.name}` : "Add Android app"}</DialogHeader>
       <DialogBody>
         <TextField
-          label="GitHub repository"
-          description="owner/repo, or a link to the repository"
+          label="Repository"
+          description="owner/repo on GitHub, or a link to a GitHub, Gitea or Forgejo repository"
           value={repo}
           onChange={(e) => setRepo(e.target.value)}
         />
