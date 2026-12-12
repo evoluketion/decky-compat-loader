@@ -9,6 +9,11 @@ from pathlib import Path
 
 REPO = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/[A-Za-z0-9._-]{1,100}$")
 REPO_URL = re.compile(r"^(?:https?://)?(?:www\.)?github\.com/([^/\s]+/[^/\s#?]+)", re.I)
+# a dot or a port is what tells host/owner/repo from a GitHub owner, which can have neither
+HOST_URL = re.compile(
+    r"^(?:https?://)?((?:[a-z0-9-]+\.)+[a-z0-9-]+(?::\d{1,5})?|[a-z0-9-]+:\d{1,5})/([^/\s]+)/([^/\s#?]+)", re.I)
+HOST_REPO_PART = re.compile(r"^(?!\.{1,2}$)[A-Za-z0-9._-]{1,100}$")
+GITHUB = "github.com"
 APP_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.+()&'!-]{0,63}$")
 DIGEST = re.compile(r"^sha256:([0-9a-fA-F]{64})$")
 
@@ -20,15 +25,40 @@ CHUNK = 1 << 20
 
 
 def parse_repo(text):
-    """Accept owner/repo or any github.com URL inside that repo."""
+    """Accept owner/repo or any URL inside a GitHub, Gitea or Forgejo repo.
+
+    Returns owner/repo for GitHub and host/owner/repo for anything else.
+    """
     text = (text or "").strip()
     match = REPO_URL.match(text)
     if match:
         text = match.group(1)
+    elif match := HOST_URL.match(text):
+        host, owner, name = match.group(1).lower(), match.group(2), match.group(3).removesuffix(".git")
+        if not HOST_REPO_PART.match(owner) or not HOST_REPO_PART.match(name):
+            raise ValueError(f"Repository link should look like https://{host}/owner/repo")
+        return f"{host}/{owner}/{name}"
     text = text.removesuffix(".git").strip("/")
     if not REPO.match(text):
-        raise ValueError("Repository should look like owner/repo")
+        raise ValueError("Repository should look like owner/repo, or be a full link if it isn't on GitHub")
     return text
+
+
+def split_repo(repo):
+    """(host, owner/repo) for a repo as parse_repo returns it."""
+    if repo.count("/") == 2:
+        host, path = repo.split("/", 1)
+        return host, path
+    return GITHUB, repo
+
+
+def releases_request(repo, per_page):
+    """(url, headers) listing a repo's releases. Gitea and Forgejo answer in GitHub's format."""
+    host, path = split_repo(repo)
+    if host == GITHUB:
+        return (f"https://api.github.com/repos/{path}/releases?per_page={per_page}",
+                {"Accept": "application/vnd.github+json"})
+    return f"https://{host}/api/v1/repos/{path}/releases?limit={per_page}", {"Accept": "application/json"}
 
 
 def parse_pattern(text):
