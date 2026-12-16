@@ -64,9 +64,11 @@ Install the zip from Decky's Developer settings ("Install plugin from ZIP"), or 
     ./scripts/deploy-dev.sh user@host       # build it and copy it to a device over SSH
 
 The dev build is called "Decky Compat Loader (Dev)" and lives in `decky-compat-loader-dev`, so it
-installs as its own entry with its own settings and leaves the released plugin alone. The first
-`deploy-dev.sh` run prints a one-time `sudo` command that hands the dev folder to the SSH user;
-after that it copies with `rsync` and asks for `sudo` only to restart `plugin_loader`.
+installs as its own entry with its own settings and leaves the released plugin alone.
+`deploy-dev.sh` copies the build to `~/.cache/decky-compat-loader-dev` on the device with `rsync`, then
+asks for `sudo` once to move it into `~/homebrew/plugins` and restart `plugin_loader`. Decky makes
+plugin folders root-owned whenever it starts, so the copy can't go there directly. Run it from a real
+terminal, because `sudo` needs one to ask for the password.
 
 Both builds manage the same compatibility tool folders, so installing a component from both
 overwrites the same files. Disable the released plugin while testing to avoid duplicate toasts and
