@@ -12,10 +12,11 @@ import {
   PanelSection,
   PanelSectionRow,
   TextField,
+  TextFieldProps,
   ToggleField,
   showModal,
 } from "@decky/ui";
-import { useCallback, useEffect, useState } from "react";
+import { FC, useCallback, useEffect, useState } from "react";
 import {
   AppState,
   AppsResult,
@@ -41,8 +42,96 @@ import {
 import { ProgressRow, RowHeader, isActive, mb } from "./common";
 import { ensureShortcut, removeShortcut, setShortcutTool, shortcutExists } from "./steam";
 
+// Steam's text field hands extra props to its <input>, but @decky/ui's type leaves placeholder out
+const Input = TextField as FC<TextFieldProps & { placeholder?: string }>;
+
 const note = { fontSize: "12px", opacity: 0.8, marginTop: "8px", wordBreak: "break-all" } as const;
 const footerRow = { display: "flex", gap: "8px", justifyContent: "flex-end" };
+
+type Source = "github" | "gitea";
+
+const SOURCES: { data: Source; label: string }[] = [
+  { data: "github", label: "GitHub" },
+  { data: "gitea", label: "Gitea or Forgejo" },
+];
+
+const REPO_FIELD: Record<Source, { label: string; description: string; placeholder: string }> = {
+  github: {
+    label: "GitHub repository",
+    description: "owner/repo, or a link to the repository",
+    placeholder: "ImranR98/Obtainium",
+  },
+  gitea: {
+    label: "Repository link",
+    description: "The full link, including the site",
+    placeholder: "https://codeberg.org/owner/repo",
+  },
+};
+
+// Stored repos are owner/repo for GitHub and host/owner/repo for anything else.
+const sourceOf = (repo: string): Source => (repo.split("/").length === 3 ? "gitea" : "github");
+
+/** The source a pasted link belongs to, or null when the text isn't a link with a site in it. */
+function sourceOfLink(text: string): Source | null {
+  const host = text.trim().match(/^(?:https?:\/\/)?([^/\s]+)\/[^/\s]+\/[^/\s]+/i)?.[1].toLowerCase();
+  if (!host || !/[.:]/.test(host)) return null;
+  return host === "github.com" || host === "www.github.com" ? "github" : "gitea";
+}
+
+function HelpSection({ label, children }: { label: string; children: string[] }) {
+  // focusable so the D-pad can scroll the popup
+  return (
+    <Field focusable label={label} bottomSeparator="none" childrenLayout="below">
+      <div style={{ fontSize: "13px", opacity: 0.85, lineHeight: 1.4 }}>
+        {children.map((line) => (
+          <div key={line} style={{ marginTop: "4px" }}>
+            {line}
+          </div>
+        ))}
+      </div>
+    </Field>
+  );
+}
+
+function AppHelpModal({ closeModal }: { closeModal?: () => void }) {
+  return (
+    <ModalRoot closeModal={closeModal} onCancel={closeModal}>
+      <DialogHeader>Adding an Android app</DialogHeader>
+      <DialogBody>
+        <HelpSection label="Source">
+          {[
+            "GitHub: type owner/repo, such as ImranR98/Obtainium, or paste a link to the repository.",
+            "Gitea or Forgejo: sites such as Codeberg or a project's own server. Paste the full link, such as https://codeberg.org/owner/repo.",
+            "The repository has to be public and publish APKs in its releases. GitLab isn't supported.",
+          ]}
+        </HelpSection>
+        <HelpSection label="APK file pattern">
+          {[
+            "The APK's file name from a release's downloads, with * for the part that changes, such as MyApp-*.apk.",
+            "When a release has several APKs, include the part that tells them apart, such as MyApp-*-arm64-v8a.apk.",
+            "It has to match exactly one APK. Check pattern shows which file it matches.",
+          ]}
+        </HelpSection>
+        <HelpSection label="Name and folder">
+          {[
+            "The name is used for the app's folder, its file and its Steam shortcut. Neither can be changed later.",
+          ]}
+        </HelpSection>
+        <HelpSection label="Updates">
+          {[
+            "The newest release by publish date counts as the latest. Pre-releases are skipped unless you turn them on in the app's settings.",
+            "GitHub downloads are checked against GitHub's SHA-256. Gitea and Forgejo don't publish one, so their downloads are only checked to be a valid APK.",
+          ]}
+        </HelpSection>
+      </DialogBody>
+      <DialogFooter>
+        <Focusable style={footerRow} flow-children="horizontal">
+          <DialogButton onClick={closeModal}>Close</DialogButton>
+        </Focusable>
+      </DialogFooter>
+    </ModalRoot>
+  );
+}
 
 /** Adds the app to Steam, or records the shortcut already there; returns null after telling the user why it failed. */
 export async function addToSteam(id: string, name: string, spec?: ShortcutSpec | null): Promise<AppsState | null> {
@@ -104,7 +193,8 @@ function AppModal({
   defaultDir: string;
   onState: (s: AppsState) => void;
 }) {
-  const [repo, setRepo] = useState(app?.repo ?? "");
+  const [source, setSource] = useState<Source>(app ? sourceOf(app.repo) : "github");
+  const [repo, setRepo] = useState(app ? (sourceOf(app.repo) === "gitea" ? `https://${app.repo}` : app.repo) : "");
   const [pattern, setPattern] = useState(app?.pattern ?? "");
   const [name, setName] = useState("");
   const [folder, setFolder] = useState(defaultDir);
@@ -121,14 +211,29 @@ function AppModal({
     }
   };
 
+  const changeRepo = (text: string) => {
+    setRepo(text);
+    const linked = sourceOfLink(text);
+    if (linked) setSource(linked);
+  };
+
+  // without a site in it, owner/repo would quietly be looked up on GitHub
+  const wrongSource = () => {
+    if (source !== "gitea" || sourceOfLink(repo)) return false;
+    setError("Paste the full link to the repository, including the site, such as https://codeberg.org/owner/repo");
+    return true;
+  };
+
   const check = () =>
     run(async () => {
       setError(null);
+      if (wrongSource()) return;
       setPreview(await previewApp(repo, pattern, app?.allow_prerelease ?? false));
     });
 
   const save = () =>
     run(async () => {
+      if (wrongSource()) return;
       const result: AppsResult = app
         ? await editApp(app.id, repo, pattern)
         : await addApp(repo, pattern, name, folder);
@@ -140,25 +245,50 @@ function AppModal({
   const trimmedName = name.trim();
   return (
     <ModalRoot closeModal={closeModal} onCancel={closeModal}>
-      <DialogHeader>{app ? `Edit ${app.name}` : "Add Android app"}</DialogHeader>
+      <DialogHeader>
+        {/* the header doesn't stretch its contents, so the row sets its own width to push ? to the right edge */}
+        <Focusable style={{ display: "flex", alignItems: "center", gap: "8px", width: "100%", boxSizing: "border-box" }}>
+          <div style={{ flex: 1, minWidth: 0 }}>{app ? `Edit ${app.name}` : "Add Android app"}</div>
+          <DialogButton
+            style={{ width: "auto", minWidth: 0, flex: "0 0 auto", marginLeft: "auto", padding: "4px 14px", fontSize: "16px" }}
+            onClick={() => showModal(<AppHelpModal />)}
+          >
+            ?
+          </DialogButton>
+        </Focusable>
+      </DialogHeader>
       <DialogBody>
-        <TextField
-          label="Repository"
-          description="owner/repo on GitHub, or a link to a GitHub, Gitea or Forgejo repository"
-          value={repo}
-          onChange={(e) => setRepo(e.target.value)}
+        <DropdownItem
+          label="Source"
+          bottomSeparator="none"
+          // the text fields below have no row shading, so this matches them
+          highlightOnFocus={false}
+          rgOptions={SOURCES}
+          selectedOption={source}
+          onChange={(option) => setSource(option.data)}
         />
-        <TextField
+        <Input
+          label={REPO_FIELD[source].label}
+          description={REPO_FIELD[source].description}
+          placeholder={REPO_FIELD[source].placeholder}
+          value={repo}
+          // otherwise the ? in the header, being first, takes the focus
+          focusOnMount
+          onChange={(e) => changeRepo(e.target.value)}
+        />
+        <Input
           label="APK file pattern"
-          description="* matches anything, for example MyApp-*-arm64-v8a.apk"
+          description="* matches the part that changes, such as the version"
+          placeholder="MyApp-*-arm64-v8a.apk"
           value={pattern}
           onChange={(e) => setPattern(e.target.value)}
         />
         {!app && (
           <>
-            <TextField
+            <Input
               label="Name"
               description="Used for the folder, the file and the Steam shortcut. It can't be changed later."
+              placeholder="My App"
               value={name}
               onChange={(e) => setName(e.target.value)}
             />

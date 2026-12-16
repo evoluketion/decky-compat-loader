@@ -33,7 +33,8 @@ build has no `repository` in its `package.json`, so it never offers to update it
 
 Add an app with its repository, a pattern for the APK in its releases (`*` matches anything, such as
 `MyApp-*-arm64-v8a.apk`), a name and a folder. The repository is `owner/repo` for GitHub, or a link to a
-public GitHub, Gitea or Forgejo repository (`https://codeberg.org/owner/repo`). GitLab is not supported. The pattern has to match
+public GitHub, Gitea or Forgejo repository (`https://codeberg.org/owner/repo`), with the Source setting
+picking which. GitLab is not supported. The **?** button in the dialog explains each option. The pattern has to match
 exactly one APK per release; "Check pattern" shows what it matches. The APK is saved as
 `<folder>/<name>/<name>.apk`, with the folder defaulting to `~/roms/android`. Changing the default only
 affects apps added afterwards, and an app's name and folder are fixed once it is added.
