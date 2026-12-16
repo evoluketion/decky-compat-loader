@@ -170,14 +170,21 @@ function FolderField({
     }
   };
   return (
-    <>
-      <TextField label="Folder" description={description} value={value} onChange={(e) => onChange(e.target.value)} />
-      <Focusable style={{ display: "flex", justifyContent: "flex-end", marginTop: "4px" }}>
-        <DialogButton style={{ width: "auto", minWidth: 0, padding: "4px 16px" }} onClick={browse}>
+    // a text field like the others, with the button in its own row of inline controls
+    <TextField
+      label="Folder"
+      description={description}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      inlineControls={
+        <DialogButton
+          style={{ width: "auto", minWidth: 0, flex: "0 0 auto", marginLeft: "12px", padding: "8px 16px" }}
+          onClick={browse}
+        >
           Browse…
         </DialogButton>
-      </Focusable>
-    </>
+      }
+    />
   );
 }
 
