@@ -34,8 +34,7 @@ from decky_compat.components import (
 HOME = decky.DECKY_USER_HOME or os.path.expanduser("~")
 SETTINGS_FILE = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "settings.json"
 WORK_DIR = Path(decky.DECKY_PLUGIN_RUNTIME_DIR) / "work"
-API = "https://api.github.com/repos/{repo}/releases?per_page={per_page}"
-HEADERS = {"Accept": "application/vnd.github+json", "User-Agent": "decky-compat-loader"}
+HEADERS = {"User-Agent": "decky-compat-loader"}
 CHUNK = 1 << 20
 CHECK_INTERVAL = 6 * 60 * 60
 TICK = 60
@@ -83,8 +82,8 @@ class Plugin:
         self.cancel = set()
         self.ssl = _ssl_context()
         self.last_check = 0.0
-        # epoch seconds; no GitHub request is made before then
-        self.rate_limited_until = 0.0
+        # host -> epoch seconds; no release check is sent to that host before then
+        self.rate_limited_until = {}
         # (repo, per_page) -> (fetched at, releases); pattern and pre-release filtering happen after, so changing
         # them reuses the list
         self.release_cache = {}
@@ -269,38 +268,47 @@ class Plugin:
         await decky.emit("dd_self_update_available", version)
         await decky.emit("dd_state_changed", SELF_KEY)
 
-    def _rate_limit_message(self):
-        resume = time.strftime("%H:%M", time.localtime(self.rate_limited_until))
-        return f"GitHub rate limit reached, checks resume at {resume}"
+    def _rate_limit_message(self, host):
+        resume = time.strftime("%H:%M", time.localtime(self.rate_limited_until[host]))
+        name = "GitHub" if host == apps.GITHUB else host
+        return f"{name} rate limit reached, checks resume at {resume}"
 
-    async def _rate_limited(self, headers):
-        """Pause every check until GitHub says the limit resets, then tell the panel."""
+    async def _rate_limited(self, host, headers):
+        """Pause every check on this host until it says the limit resets, then tell the panel."""
         reset, retry_after = headers.get("X-RateLimit-Reset", ""), headers.get("Retry-After", "")
         if reset.isdigit():
-            self.rate_limited_until = float(reset)
+            self.rate_limited_until[host] = float(reset)
         else:
-            self.rate_limited_until = time.time() + (int(retry_after) if retry_after.isdigit() else 60)
-        decky.logger.warning(self._rate_limit_message())
-        await decky.emit("dd_state_changed", "github")
-        return RateLimited(self._rate_limit_message())
+            self.rate_limited_until[host] = time.time() + (int(retry_after) if retry_after.isdigit() else 60)
+        decky.logger.warning(self._rate_limit_message(host))
+        if host == apps.GITHUB:
+            await decky.emit("dd_state_changed", "github")
+        return RateLimited(self._rate_limit_message(host))
 
     async def _fetch_releases(self, repo, per_page=30):
         cached = self.release_cache.get((repo, per_page))
         if cached and time.time() - cached[0] < RELEASE_CACHE_SECONDS:
             return cached[1]
-        if time.time() < self.rate_limited_until:
-            raise RateLimited(self._rate_limit_message())
+        host, _ = apps.split_repo(repo)
+        if time.time() < self.rate_limited_until.get(host, 0.0):
+            raise RateLimited(self._rate_limit_message(host))
+        url, headers = apps.releases_request(repo, per_page)
         timeout = aiohttp.ClientTimeout(total=20)
         async with aiohttp.ClientSession(headers=HEADERS, timeout=timeout) as session:
-            async with session.get(API.format(repo=repo, per_page=per_page), ssl=self.ssl) as resp:
+            async with session.get(url, headers=headers, ssl=self.ssl) as resp:
                 # 403 with nothing left is the hourly limit; Retry-After marks GitHub's secondary limit
                 if resp.status in (403, 429) and (
                         resp.headers.get("X-RateLimit-Remaining") == "0" or "Retry-After" in resp.headers):
-                    raise await self._rate_limited(resp.headers)
+                    raise await self._rate_limited(host, resp.headers)
                 if resp.status == 404:
                     raise RepoNotFound(f"Repository {repo} not found")
                 resp.raise_for_status()
-                releases = await resp.json()
+                try:
+                    releases = await resp.json()
+                except (aiohttp.ContentTypeError, ValueError):
+                    releases = None
+                if not isinstance(releases, list):
+                    raise RuntimeError(f"{host} did not answer like GitHub, Gitea or Forgejo")
         self.release_cache[(repo, per_page)] = (time.time(), releases)
         return releases
 
@@ -323,7 +331,7 @@ class Plugin:
             return False
 
     async def get_github_status(self):
-        until = self.rate_limited_until
+        until = self.rate_limited_until.get(apps.GITHUB, 0.0)
         return {"rate_limited_until": until if until > time.time() else None}
 
     async def install(self, key):
@@ -512,18 +520,24 @@ class Plugin:
         app = self.settings["apps"].get(key.removeprefix(APP_PREFIX))
         if not app:
             return True
+        # False makes the background loop retry everything each minute. Another host being down mustn't do
+        # that to GitHub's limit; with no network at all the GitHub checks fail too and bring the retry
+        elsewhere = apps.split_repo(app["repo"])[0] != apps.GITHUB
         try:
             releases = await self._fetch_releases(app["repo"], per_page=15)
             self.latest[key], self.errors[key] = apps.pick_app_release(
                 releases, app["pattern"], app["allow_prerelease"])
             return True
-        except RateLimited:
-            return False
+        except RateLimited as exc:
+            # the panel only shows GitHub's pause, so another host's goes on the app
+            if elsewhere:
+                self.errors[key] = str(exc)
+            return elsewhere
         except Exception as exc:
             decky.logger.warning(f"update check for {app['repo']} failed: {exc}")
             self.errors[key] = f"Update check failed: {exc}"
             # a missing repo stays missing, so retrying every minute would only burn the rate limit
-            return isinstance(exc, RepoNotFound)
+            return elsewhere or isinstance(exc, RepoNotFound)
 
     async def _notify_app_updates(self):
         state = await self.get_apps_state()
