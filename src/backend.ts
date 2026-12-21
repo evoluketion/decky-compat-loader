@@ -32,6 +32,20 @@ export interface Prerequisite {
   url: string;
 }
 
+// The Lepton 14 build the installed Lepton 14 (Armada) was tested with, and the copy of it the tool runs
+export interface LeptonState {
+  // unmanaged: the tool names no tested build; kept: the copy exists; keeping: Steam has the tested build
+  // and the copy is being made; untested: Steam has another build; missing: no Lepton 14 at all
+  state: "unmanaged" | "kept" | "keeping" | "untested" | "missing";
+  tested: { version: string; images: string } | null;
+  steam: { version: string | null; images: string | null; settled: boolean } | null;
+  steam_untested: boolean;
+  // [depot id, manifest id, installed bytes or 0] for each part of the tested build
+  depots: [number, string, number][];
+  busy: boolean;
+  error: string | null;
+}
+
 export interface ComponentState {
   key: ComponentKey;
   label: string;
@@ -47,6 +61,7 @@ export interface ComponentState {
   busy: boolean;
   progress: Progress | null;
   prerequisite: Prerequisite | null;
+  lepton: LeptonState | null;
 }
 
 export type State = Record<ComponentKey, ComponentState>;
@@ -58,6 +73,11 @@ export const setAllowPrerelease = (key: ComponentKey, value: boolean) =>
 export const install = (key: ComponentKey) => call<[ComponentKey], State>("install", key);
 export const removeOldVersions = (key: ComponentKey) =>
   call<[ComponentKey], State>("remove_old_versions", key);
+export const leptonDownloadStarted = () => call<[], State>("lepton_download_started");
+export const leptonDownloadFailed = (error: string) => call<[string], State>("lepton_download_failed", error);
+export const leptonDownloadProgress = (depot: number) => call<[number], number>("lepton_download_progress", depot);
+export const finishLeptonDownload = (folders: string[]) =>
+  call<[string[]], State>("finish_lepton_download", folders);
 export const cancelInstall = (key: ComponentKey) => call<[ComponentKey], State>("cancel_install", key);
 
 export interface AppRelease extends Release {

@@ -17,6 +17,7 @@ import {
   AppsState,
   ComponentKey,
   ComponentState,
+  LeptonState,
   Progress,
   SelfState,
   ShortcutSpec,
@@ -33,6 +34,7 @@ import {
   setAllowPrerelease,
 } from "./backend";
 import { ProgressRow, RowHeader, indent, isActive, mb } from "./common";
+import { downloadStage, downloadTestedLepton, onDownloadStage } from "./lepton";
 
 const CHECK_INTERVAL_MS = 10 * 60 * 1000;
 let lastCheck = 0;
@@ -83,7 +85,9 @@ function ComponentRow({
   const { latest, prerequisite } = state;
   const old = state.installed.slice(1);
   const active = isActive(state.busy, progress);
-  const needsPrerequisite = prerequisite && !prerequisite.installed;
+  // a tool that names its tested Lepton 14 build offers to download that instead of Steam's current one
+  const lepton = state.lepton && state.lepton.state !== "unmanaged" ? state.lepton : null;
+  const needsPrerequisite = !lepton && prerequisite && !prerequisite.installed;
 
   let action = "Install";
   if (latest && state.latest_installed) action = "Reinstall";
@@ -94,6 +98,9 @@ function ComponentRow({
   if (pending && latest) status += ` → ${latest.version}${latest.prerelease ? " (pre)" : ""}`;
   if (state.error) status = `⚠ ${state.error}`;
   else if (needsPrerequisite) status += ` · needs ${prerequisite.label}`;
+  else if (lepton?.error) status += " · Lepton 14 download failed";
+  else if (lepton?.state === "missing") status += " · needs Lepton 14";
+  else if (lepton?.state === "untested") status += " · untested Lepton 14";
 
   return (
     <>
@@ -110,6 +117,8 @@ function ComponentRow({
         onAction={async () => onState(await install(state.key))}
       />
       {active && <ProgressRow progress={progress!} />}
+      {/* expanded, the bar sits under the download button instead */}
+      {lepton && !expanded && <LeptonProgress />}
       {expanded && (
         <div style={indent}>
           <PanelSectionRow>
@@ -138,6 +147,7 @@ function ComponentRow({
               </ButtonItem>
             </PanelSectionRow>
           )}
+          {lepton && <LeptonRows lepton={lepton} onState={onState} />}
           {state.key === "proton" && old.length > 0 && (
             <PanelSectionRow>
               <ButtonItem
@@ -336,6 +346,67 @@ function Content() {
   );
 }
 
+// The tested Lepton 14 build's download, while it runs
+function LeptonProgress() {
+  const [stage, setStage] = useState(downloadStage());
+  useEffect(() => onDownloadStage(setStage), []);
+  return stage ? <ProgressRow progress={stage} installing="Keeping the downloaded build" /> : null;
+}
+
+// Which Lepton 14 build the tool runs, and a download of the tested one when Steam does not have it
+function LeptonRows({ lepton, onState }: { lepton: LeptonState; onState: (s: State) => void }) {
+  const [stage, setStage] = useState(downloadStage());
+  useEffect(() => onDownloadStage(setStage), []);
+  const tested = lepton.tested!.version;
+  const steam = lepton.steam?.version ?? "?";
+
+  let build = `${tested} (tested)`;
+  let description: string;
+  switch (lepton.state) {
+    case "kept":
+      description = "Kept apart from Steam's install, so Steam's updates don't change it.";
+      if (lepton.steam_untested) description += ` Steam has ${steam}, not yet tested.`;
+      break;
+    case "keeping":
+      description = "Keeping a copy of Steam's install…";
+      break;
+    case "untested":
+      build = `${steam} (untested)`;
+      description = lepton.steam?.settled
+        ? `Steam's Lepton 14 is not the tested ${tested}, so apps run it untested.`
+        : "Steam is installing or updating Lepton 14.";
+      break;
+    default:
+      build = "Not installed";
+      description = `Lepton 14 (Armada) runs on Lepton 14 ${tested}.`;
+  }
+  const offerDownload = lepton.state === "untested" || lepton.state === "missing";
+
+  return (
+    <>
+      <PanelSectionRow>
+        <Field label="Lepton 14" bottomSeparator="none" description={lepton.error ?? description}>
+          {build}
+        </Field>
+      </PanelSectionRow>
+      {offerDownload && (
+        <PanelSectionRow>
+          <ButtonItem
+            layout="below"
+            bottomSeparator="none"
+            disabled={!!stage || lepton.busy}
+            description={stage ? "Downloading through Steam…" : "Downloads it through Steam, about 500 MB."}
+            onClick={() => downloadTestedLepton(lepton, onState)}
+          >
+            {`Get tested Lepton 14 ${tested}`}
+          </ButtonItem>
+        </PanelSectionRow>
+      )}
+      <LeptonProgress />
+    </>
+  );
+}
+
 export default definePlugin(() => {
   // toasts and prompts live here so they still fire when the panel is closed mid-install
   const onProgress = addEventListener<[string, Progress]>("dd_progress", (key, p) => {
@@ -382,6 +453,17 @@ export default definePlugin(() => {
     toaster.toast({ title: `${name} ${tag} available`, body: `Open ${manifest.name} to update it` });
   });
 
+  const onLeptonUntested = addEventListener<[string, string, boolean]>(
+    "dd_lepton_untested",
+    (steam, tested, kept) => {
+      toaster.toast(
+        kept
+          ? { title: `Steam updated Lepton 14 to ${steam}`, body: `Apps keep running the tested ${tested}` }
+          : { title: `Lepton 14 ${steam} is untested`, body: `Open ${manifest.name} to get the tested ${tested}` },
+      );
+    },
+  );
+
   return {
     name: manifest.name,
     titleView: <div className={staticClasses.Title}>{manifest.name}</div>,
@@ -400,6 +482,7 @@ export default definePlugin(() => {
       removeEventListener("dd_self_update_available", onSelfUpdate);
       removeEventListener("dd_app_done", onAppDone);
       removeEventListener("dd_app_update_available", onAppUpdate);
+      removeEventListener("dd_lepton_untested", onLeptonUntested);
     },
   };
 });

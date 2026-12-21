@@ -73,8 +73,8 @@ def target_dir(component, home):
     return turnip_dir(home) if component is TURNIP else proton_dir(home)
 
 
-def steam_app_installed(home, appid):
-    """True when any Steam library has the app's manifest and its install folder."""
+def find_steam_app(home, appid):
+    """(install folder, app manifest text) of a Steam app in any library, or (None, None)."""
     steamapps = Path(home) / ".local" / "share" / "Steam" / "steamapps"
     libraries = [steamapps.parent]
     try:
@@ -90,8 +90,13 @@ def steam_app_installed(home, appid):
             continue
         match = re.search(r'^\s*"installdir"\s*"(.+)"\s*$', manifest, re.M)
         if match and (library / "steamapps" / "common" / match.group(1)).is_dir():
-            return True
-    return False
+            return library / "steamapps" / "common" / match.group(1), manifest
+    return None, None
+
+
+def steam_app_installed(home, appid):
+    """True when any Steam library has the app's manifest and its install folder."""
+    return find_steam_app(home, appid)[0] is not None
 
 
 def _proton_version(folder):
