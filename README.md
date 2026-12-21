@@ -15,8 +15,15 @@ Codeberg.
 Each component has its own "Allow pre-releases" toggle. Downloads are checked against the
 release's `.sha512sum` / `.sha256` file before anything is installed. Older versions are left
 in place so games pinned to them keep working. Lepton 14 (Armada) is the exception: it is one folder,
-replaced on each update, because Steam ties apps to the tool's name. It runs on Steam's own Lepton 14
-(app 5181730), which the panel offers to install when it is missing.
+replaced on each update, because Steam ties apps to the tool's name.
+
+Lepton 14 (Armada) runs on Steam's Lepton 14 (app 5181730). Each release names the Lepton 14 build it
+was tested with, and runs a copy of that build kept in `~/.local/share/lepton14-armada/lepton/`, so a
+Lepton 14 update from Steam doesn't change what apps run on. The plugin keeps the copy as soon as
+Steam has that build installed, and tells you when Steam moves to a build that hasn't been tested yet.
+When Steam has another build, or no Lepton 14 at all, the panel offers "Get tested Lepton 14", which
+downloads the tested build through Steam, about 500 MB. On a btrfs drive the copy shares its data with
+Steam's install.
 
 Updates are checked every six hours and with "Check for updates". GitHub allows 60 unauthenticated
 requests an hour, one per component or app per check, so a repo checked in the last two minutes reuses

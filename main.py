@@ -11,11 +11,12 @@ from pathlib import Path
 import aiohttp
 import decky
 
-from decky_compat import apps
+from decky_compat import apps, lepton_lock
 from decky_compat.components import (
     COMPONENTS,
     LEPTON14,
     LEPTON14_BASE_APPID,
+    LEPTON14_FOLDER,
     PROTON,
     install_lepton14,
     install_proton,
@@ -24,6 +25,7 @@ from decky_compat.components import (
     parse_checksum,
     pick_release,
     pick_self_release,
+    proton_dir,
     repo_from_url,
     remove_old_proton,
     steam_app_installed,
@@ -41,6 +43,9 @@ TICK = 60
 RELEASE_CACHE_SECONDS = 120
 APP_PREFIX = "app:"
 SELF_KEY = "plugin"
+# notified[] key for "Steam has a Lepton 14 build the tool was not tested with"
+LEPTON_UNTESTED_KEY = "lepton_untested"
+LEPTON14_TOOL_DIR = proton_dir(HOME) / LEPTON14_FOLDER
 
 
 def _package_info():
@@ -93,6 +98,8 @@ class Plugin:
         self.package_name, self.version, self.self_repo = _package_info()
         self.self_latest = None
         self.self_error = None
+        self.lepton_busy = False
+        self.lepton_error = None
         self.background = asyncio.get_running_loop().create_task(self._background())
 
     async def _unload(self):
@@ -113,7 +120,7 @@ class Plugin:
                 {k: bool(v) for k, v in data.get("allow_prerelease", {}).items() if k in COMPONENTS})
             defaults["notified"].update(
                 {k: str(v) for k, v in data.get("notified", {}).items()
-                 if k in COMPONENTS or k == SELF_KEY or k.startswith(APP_PREFIX)})
+                 if k in COMPONENTS or k in (SELF_KEY, LEPTON_UNTESTED_KEY) or k.startswith(APP_PREFIX)})
             if isinstance(data.get("android_dir"), str):
                 defaults["android_dir"] = data["android_dir"]
             for app_id, app in (data.get("apps") or {}).items():
@@ -156,17 +163,89 @@ class Plugin:
             "busy": key in self.jobs,
             "progress": self.progress.get(key),
             "prerequisite": self._prerequisite(component),
+            "lepton": self._lepton_state() if component is LEPTON14 else None,
         }
 
     @staticmethod
     def _prerequisite(component):
         if component is not LEPTON14:
             return None
+        # a kept copy of the tested build stands in for Steam's install
+        kept = lepton_lock.status(HOME, LEPTON14_TOOL_DIR)["state"] == "kept"
         return {
             "label": "Steam's Lepton 14",
-            "installed": steam_app_installed(HOME, LEPTON14_BASE_APPID),
+            "installed": kept or steam_app_installed(HOME, LEPTON14_BASE_APPID),
             "url": f"steam://install/{LEPTON14_BASE_APPID}",
         }
+
+    def _lepton_state(self):
+        state = lepton_lock.status(HOME, LEPTON14_TOOL_DIR)
+        state["busy"] = self.lepton_busy
+        state["error"] = self.lepton_error
+        return state
+
+    async def _keep_lepton(self):
+        """Copies Steam's Lepton 14 when it is the tested build, before a Steam update can replace it."""
+        if self.lepton_busy:
+            return
+        state = await asyncio.to_thread(lepton_lock.status, HOME, LEPTON14_TOOL_DIR)
+        if state["state"] != "keeping":
+            return
+        self.lepton_busy = True
+        try:
+            pin = await asyncio.to_thread(lepton_lock.keep_from_steam, HOME, LEPTON14_TOOL_DIR)
+            if pin:
+                decky.logger.info(f"kept a copy of Lepton 14 at {pin}")
+                self.lepton_error = None
+        except Exception as exc:
+            decky.logger.error(f"keeping a copy of Lepton 14 failed: {exc}")
+            self.lepton_error = f"Keeping a copy of Lepton 14 failed: {exc}"
+        finally:
+            self.lepton_busy = False
+            await decky.emit("dd_state_changed", LEPTON14.key)
+
+    async def _notify_lepton_untested(self):
+        """Once per Steam build: Steam's Lepton 14 is not the one the tool was tested with."""
+        state = await asyncio.to_thread(lepton_lock.status, HOME, LEPTON14_TOOL_DIR)
+        steam = state["steam"]
+        if not state["steam_untested"] or not steam or not steam["settled"]:
+            return
+        build = f"{steam['version']} {steam['images']}"
+        if self.settings["notified"].get(LEPTON_UNTESTED_KEY) == build:
+            return
+        self.settings["notified"][LEPTON_UNTESTED_KEY] = build
+        await asyncio.to_thread(self._save_settings)
+        await decky.emit("dd_lepton_untested", steam["version"], state["tested"]["version"], state["state"] == "kept")
+
+    async def lepton_download_started(self):
+        self.lepton_busy = True
+        self.lepton_error = None
+        await decky.emit("dd_state_changed", LEPTON14.key)
+        return await self.get_state()
+
+    async def lepton_download_failed(self, error):
+        self.lepton_busy = False
+        self.lepton_error = f"Downloading Lepton 14 failed: {str(error)[:300]}"
+        decky.logger.error(self.lepton_error)
+        await decky.emit("dd_state_changed", LEPTON14.key)
+        return await self.get_state()
+
+    async def lepton_download_progress(self, depot):
+        return await asyncio.to_thread(lepton_lock.download_progress, HOME, depot)
+
+    async def finish_lepton_download(self, folders):
+        """Makes the copy of the tested build from the depot folders Steam reported downloading."""
+        try:
+            pin = await asyncio.to_thread(lepton_lock.keep_from_depots, HOME, LEPTON14_TOOL_DIR, list(folders))
+            decky.logger.info(f"kept a copy of Lepton 14 at {pin} from a download")
+            self.lepton_error = None
+        except Exception as exc:
+            decky.logger.error(f"keeping a downloaded Lepton 14 failed: {exc}")
+            self.lepton_error = f"Keeping the downloaded Lepton 14 failed: {exc}"
+        finally:
+            self.lepton_busy = False
+            await decky.emit("dd_state_changed", LEPTON14.key)
+        return await self.get_state()
 
     async def get_state(self):
         return await asyncio.to_thread(lambda: {k: self._component_state(k) for k in COMPONENTS})
@@ -206,6 +285,13 @@ class Plugin:
                 raise
             except Exception as exc:
                 decky.logger.error(f"background update check failed: {exc}")
+            try:
+                await self._keep_lepton()
+                await self._notify_lepton_untested()
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                decky.logger.error(f"Lepton 14 check failed: {exc}")
             await asyncio.sleep(TICK)
 
     async def _notify_updates(self):
@@ -400,6 +486,8 @@ class Plugin:
             else:
                 dest = await asyncio.to_thread(install_turnip, archive, staging, HOME, release["version"])
             decky.logger.info(f"installed {release['tag']} to {dest}")
+            if component is LEPTON14:
+                await self._keep_lepton()
             outcome = "done"
             await self._report(key, "done")
         except Cancelled:
