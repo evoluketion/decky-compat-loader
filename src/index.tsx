@@ -34,7 +34,7 @@ import {
   setAllowPrerelease,
 } from "./backend";
 import { ProgressRow, RowHeader, indent, isActive, mb } from "./common";
-import { downloadStage, downloadTestedLepton, onDownloadStage } from "./lepton";
+import { downloadStage, downloadTestedLepton, onDownloadStage, renameLeptonTool } from "./lepton";
 
 const CHECK_INTERVAL_MS = 10 * 60 * 1000;
 let lastCheck = 0;
@@ -43,12 +43,12 @@ const ORDER: ComponentKey[] = ["proton", "turnip", "lepton14"];
 const LABELS: Record<ComponentKey, string> = {
   proton: "DroidDeck Proton",
   turnip: "DroidDeck Turnip",
-  lepton14: "Lepton 14 (Armada)",
+  lepton14: "Lepton 14 (DCL-Armada)",
 };
 // tools Steam only picks up after a restart, and what the restart prompt says
 const RESTART_HINT: Partial<Record<ComponentKey, string>> = {
   proton: "Steam needs to restart before it shows up in the compatibility tool list.",
-  lepton14: "Steam needs to restart before it shows up. Then set an APK's compatibility tool to Lepton 14 (Armada).",
+  lepton14: "Steam needs to restart before it shows up. Then set an APK's compatibility tool to Lepton 14 (DCL-Armada).",
 };
 
 // @decky/ui's SteamClient typings never import their own URL interface, so it resolves to the DOM's URL
@@ -378,7 +378,7 @@ function LeptonRows({ lepton, onState }: { lepton: LeptonState; onState: (s: Sta
       break;
     default:
       build = "Not installed";
-      description = `Lepton 14 (Armada) runs on Lepton 14 ${tested}.`;
+      description = `Lepton 14 (DCL-Armada) runs on Lepton 14 ${tested}.`;
   }
   const offerDownload = lepton.state === "untested" || lepton.state === "missing";
 
@@ -463,6 +463,8 @@ export default definePlugin(() => {
       );
     },
   );
+
+  renameLeptonTool().catch((e) => console.error(`${manifest.name}: moving games to Lepton 14's new name failed`, e));
 
   return {
     name: manifest.name,

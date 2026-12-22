@@ -2,7 +2,7 @@
 
 <img width="1920" height="1080" alt="20261130131052_1" src="https://github.com/user-attachments/assets/28d20d88-dc48-49ee-900a-70a60e75dd54" />
 
-Decky plugin that installs and updates DroidDeck Proton, DroidDeck Turnip, Lepton 14 (Armada) and
+Decky plugin that installs and updates DroidDeck Proton, DroidDeck Turnip, Lepton 14 (DCL-Armada) and
 Android apps from GitHub releases. Android apps can also come from Gitea and Forgejo sites such as
 Codeberg.
 
@@ -10,20 +10,27 @@ Codeberg.
 |---|---|---|
 | DroidDeck Proton | [Droid-Deck/DroidDeck-Proton](https://github.com/Droid-Deck/DroidDeck-Proton) `DroidDeck-Proton-*-aarch64.tar.gz` | `~/.steam/steam/compatibilitytools.d/<archive folder>` |
 | DroidDeck Turnip | [Droid-Deck/Drivers](https://github.com/Droid-Deck/Drivers) `DD-Turnip-v*.zip` (the `linux/` folder) | `~/.local/share/armada/turnip/DD.Turnip.v<version>` |
-| Lepton 14 (Armada) | [evoluketion/lepton14-armada](https://github.com/evoluketion/lepton14-armada) `lepton14_armada-*.tar.gz` | `~/.steam/steam/compatibilitytools.d/lepton14_armada` |
+| Lepton 14 (DCL-Armada) | [evoluketion/lepton14-dcl](https://github.com/evoluketion/lepton14-dcl) `lepton14_dcl-*.tar.gz` | `~/.steam/steam/compatibilitytools.d/lepton14_dcl` |
 
 Each component has its own "Allow pre-releases" toggle. Downloads are checked against the
 release's `.sha512sum` / `.sha256` file before anything is installed. Older versions are left
-in place so games pinned to them keep working. Lepton 14 (Armada) is the exception: it is one folder,
+in place so games pinned to them keep working. Lepton 14 (DCL-Armada) is the exception: it is one folder,
 replaced on each update, because Steam ties apps to the tool's name.
 
-Lepton 14 (Armada) runs on Steam's Lepton 14 (app 5181730). Each release names the Lepton 14 build it
-was tested with, and runs a copy of that build kept in `~/.local/share/lepton14-armada/lepton/`, so a
+Lepton 14 (DCL-Armada) runs on Steam's Lepton 14 (app 5181730). Each release names the Lepton 14 build it
+was tested with, and runs a copy of that build kept in `~/.local/share/lepton14-dcl/lepton/`, so a
 Lepton 14 update from Steam doesn't change what apps run on. The plugin keeps the copy as soon as
 Steam has that build installed, and tells you when Steam moves to a build that hasn't been tested yet.
 When Steam has another build, or no Lepton 14 at all, the panel offers "Get tested Lepton 14", which
 downloads the tested build through Steam, about 500 MB. On a btrfs drive the copy shares its data with
 Steam's install.
+
+Lepton 14 (DCL-Armada) was called Lepton 14 (Armada), `lepton14_armada`, before its 0.2.0 release. It is
+not made by Armada's developers, and the new name keeps it apart from any Lepton 14 tool Armada ships.
+Updating from an old release installs `lepton14_dcl` next to the old folder. Steam only learns of a new
+tool when it starts, and drops a game's tool if given one it doesn't know, so after the Steam restart the
+plugin moves each game set to the old name over, checks that Steam took the change, and then removes the
+old folder.
 
 Updates are checked every six hours and with "Check for updates". GitHub allows 60 unauthenticated
 requests an hour, one per component or app per check, so a repo checked in the last two minutes reuses
@@ -51,7 +58,7 @@ it, keeping the app's data. The newest release by publish date counts as the lat
 checked against the SHA-256 GitHub publishes for each release file. Gitea and Forgejo publish none, so
 those downloads are only checked to be a valid APK.
 
-After the first download the app is added to Steam with Lepton 14 (Armada) as its compatibility tool
+After the first download the app is added to Steam with Lepton 14 (DCL-Armada) as its compatibility tool
 (Armada's own Lepton when Lepton 14 is not installed), which can be changed per app. A Steam shortcut
 that already launches the same APK, such as one made with the Armada Store, is reused and keeps its
 compatibility tool. Removing an app stops updating it; "Delete files" also deletes the APK and its

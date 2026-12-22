@@ -11,17 +11,19 @@ from pathlib import Path
 import aiohttp
 import decky
 
-from decky_compat import apps, lepton_lock
+from decky_compat import apps, lepton_lock, lepton_rename
 from decky_compat.components import (
     COMPONENTS,
     LEPTON14,
     LEPTON14_BASE_APPID,
     LEPTON14_FOLDER,
+    OLD_LEPTON14_FOLDER,
     PROTON,
     install_lepton14,
     install_proton,
     install_turnip,
     installed,
+    lepton14_dir,
     parse_checksum,
     pick_release,
     pick_self_release,
@@ -45,7 +47,6 @@ APP_PREFIX = "app:"
 SELF_KEY = "plugin"
 # notified[] key for "Steam has a Lepton 14 build the tool was not tested with"
 LEPTON_UNTESTED_KEY = "lepton_untested"
-LEPTON14_TOOL_DIR = proton_dir(HOME) / LEPTON14_FOLDER
 
 
 def _package_info():
@@ -128,7 +129,8 @@ class Plugin:
                     defaults["apps"][app_id] = {
                         "name": app["name"], "repo": app["repo"], "pattern": app["pattern"],
                         "dir": app["dir"], "allow_prerelease": bool(app.get("allow_prerelease")),
-                        "compat_tool": app.get("compat_tool"), "installed": app.get("installed"),
+                        "compat_tool": apps.current_tool_name(app.get("compat_tool")),
+                        "installed": app.get("installed"),
                         "shortcut": app.get("shortcut"),
                     }
         except (OSError, ValueError, AttributeError):
@@ -171,7 +173,7 @@ class Plugin:
         if component is not LEPTON14:
             return None
         # a kept copy of the tested build stands in for Steam's install
-        kept = lepton_lock.status(HOME, LEPTON14_TOOL_DIR)["state"] == "kept"
+        kept = lepton_lock.status(HOME, lepton14_dir(HOME))["state"] == "kept"
         return {
             "label": "Steam's Lepton 14",
             "installed": kept or steam_app_installed(HOME, LEPTON14_BASE_APPID),
@@ -179,7 +181,7 @@ class Plugin:
         }
 
     def _lepton_state(self):
-        state = lepton_lock.status(HOME, LEPTON14_TOOL_DIR)
+        state = lepton_lock.status(HOME, lepton14_dir(HOME))
         state["busy"] = self.lepton_busy
         state["error"] = self.lepton_error
         return state
@@ -188,12 +190,12 @@ class Plugin:
         """Copies Steam's Lepton 14 when it is the tested build, before a Steam update can replace it."""
         if self.lepton_busy:
             return
-        state = await asyncio.to_thread(lepton_lock.status, HOME, LEPTON14_TOOL_DIR)
+        state = await asyncio.to_thread(lepton_lock.status, HOME, lepton14_dir(HOME))
         if state["state"] != "keeping":
             return
         self.lepton_busy = True
         try:
-            pin = await asyncio.to_thread(lepton_lock.keep_from_steam, HOME, LEPTON14_TOOL_DIR)
+            pin = await asyncio.to_thread(lepton_lock.keep_from_steam, HOME, lepton14_dir(HOME))
             if pin:
                 decky.logger.info(f"kept a copy of Lepton 14 at {pin}")
                 self.lepton_error = None
@@ -206,7 +208,7 @@ class Plugin:
 
     async def _notify_lepton_untested(self):
         """Once per Steam build: Steam's Lepton 14 is not the one the tool was tested with."""
-        state = await asyncio.to_thread(lepton_lock.status, HOME, LEPTON14_TOOL_DIR)
+        state = await asyncio.to_thread(lepton_lock.status, HOME, lepton14_dir(HOME))
         steam = state["steam"]
         if not state["steam_untested"] or not steam or not steam["settled"]:
             return
@@ -236,7 +238,7 @@ class Plugin:
     async def finish_lepton_download(self, folders):
         """Makes the copy of the tested build from the depot folders Steam reported downloading."""
         try:
-            pin = await asyncio.to_thread(lepton_lock.keep_from_depots, HOME, LEPTON14_TOOL_DIR, list(folders))
+            pin = await asyncio.to_thread(lepton_lock.keep_from_depots, HOME, lepton14_dir(HOME), list(folders))
             decky.logger.info(f"kept a copy of Lepton 14 at {pin} from a download")
             self.lepton_error = None
         except Exception as exc:
@@ -575,6 +577,44 @@ class Plugin:
     def _lepton14_installed():
         return bool(installed(LEPTON14, HOME))
 
+    @staticmethod
+    def _lepton14_steam_name():
+        """The name Steam knows the Lepton 14 tool by: the old one while only it is installed, or until Steam
+        has started with the new one, since Steam drops a game's tool when given a name it doesn't know."""
+        old, new = proton_dir(HOME) / OLD_LEPTON14_FOLDER, proton_dir(HOME) / LEPTON14_FOLDER
+        if (old / "compatibilitytool.vdf").is_file() and not (
+                (new / "compatibilitytool.vdf").is_file() and lepton_rename.steam_has(new, HOME)):
+            return apps.OLD_LEPTON14_TOOL
+        return apps.LEPTON14_TOOL
+
+    def _steam_tool(self, name):
+        return self._lepton14_steam_name() if name == apps.LEPTON14_TOOL else name
+
+    def _lepton_rename_state(self):
+        """Games to move to the Lepton 14 tool's new name, once Steam knows it; None when there is nothing to do."""
+        old, new = proton_dir(HOME) / OLD_LEPTON14_FOLDER, proton_dir(HOME) / LEPTON14_FOLDER
+        if not old.is_dir():
+            return None
+        ready = (new / "compatibilitytool.vdf").is_file() and lepton_rename.steam_has(new, HOME)
+        appids = set(lepton_rename.mapped_apps(HOME, apps.OLD_LEPTON14_TOOL))
+        appids.update(a["shortcut"] for a in self.settings["apps"].values() if isinstance(a.get("shortcut"), int))
+        return {"ready": ready, "from": apps.OLD_LEPTON14_TOOL, "to": apps.LEPTON14_TOOL, "appids": sorted(appids)}
+
+    async def lepton_rename_state(self):
+        return await asyncio.to_thread(self._lepton_rename_state)
+
+    async def lepton_rename_log(self, text):
+        decky.logger.info(f"Lepton 14 rename: {str(text)[:2000]}")
+
+    async def finish_lepton_rename(self):
+        """The frontend moved every game on the old name: the old tool folder goes."""
+        state = await asyncio.to_thread(self._lepton_rename_state)
+        if state and state["ready"]:
+            await asyncio.to_thread(shutil.rmtree, proton_dir(HOME) / OLD_LEPTON14_FOLDER, True)
+            decky.logger.info(f"moved Steam's games to {apps.LEPTON14_TOOL} and removed {OLD_LEPTON14_FOLDER}")
+            await decky.emit("dd_state_changed", LEPTON14.key)
+        return await self.get_state()
+
     def _apk_status(self, app):
         """missing, current (the file is the one recorded at install) or unknown."""
         path = apps.apk_path(app)
@@ -598,7 +638,7 @@ class Plugin:
         return {
             "default_dir": self.settings["android_dir"],
             "apps": [self._app_state(app_id) for app_id in ids],
-            "compat_tools": apps.compat_tools(self._lepton14_installed()),
+            "compat_tools": apps.compat_tools(self._lepton14_installed(), self._lepton14_steam_name()),
         }
 
     async def get_apps_state(self):
@@ -672,7 +712,7 @@ class Plugin:
             "exe": str(path),
             "startDir": str(path.parent),
             "launchOptions": apps.launch_options(),
-            "compatTool": app.get("compat_tool") or apps.default_compat_tool(self._lepton14_installed()),
+            "compatTool": self._steam_tool(app.get("compat_tool") or apps.default_compat_tool(self._lepton14_installed())),
             "existing": apps.find_shortcuts(HOME, path),
         }
 
