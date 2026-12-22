@@ -32,10 +32,12 @@ tool when it starts, and drops a game's tool if given one it doesn't know, so af
 plugin moves each game set to the old name over, checks that Steam took the change, and then removes the
 old folder.
 
-Updates are checked every six hours and with "Check for updates". GitHub allows 60 unauthenticated
-requests an hour, one per component or app per check, so a repo checked in the last two minutes reuses
-that result. If the limit is reached anyway, checks pause until GitHub's reset time, shown under the
-button, and the last known versions stay on screen.
+Updates are checked every six hours and with "Check for updates". The results are kept across
+restarts of Decky and Steam, so a restart within six hours of a check shows them instead of checking
+again. GitHub allows 60 unauthenticated requests an hour, one per component or app per check, so a repo
+checked in the last two minutes reuses that result. If the limit is reached anyway, checks pause until
+GitHub's reset time, shown under the button, even across a restart, and the last known versions stay on
+screen.
 
 The plugin checks its own releases the same way. When a newer
 `decky-compat-loader-v<version>.zip` is out, a notification appears and the panel shows an update

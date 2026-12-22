@@ -11,7 +11,7 @@ from pathlib import Path
 import aiohttp
 import decky
 
-from decky_compat import apps, lepton_lock, lepton_rename
+from decky_compat import apps, check_cache, lepton_lock, lepton_rename
 from decky_compat.components import (
     COMPONENTS,
     LEPTON14,
@@ -38,6 +38,7 @@ from decky_compat.components import (
 HOME = decky.DECKY_USER_HOME or os.path.expanduser("~")
 SETTINGS_FILE = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "settings.json"
 WORK_DIR = Path(decky.DECKY_PLUGIN_RUNTIME_DIR) / "work"
+CHECKS_FILE = Path(decky.DECKY_PLUGIN_RUNTIME_DIR) / "checks.json"
 HEADERS = {"User-Agent": "decky-compat-loader"}
 CHUNK = 1 << 20
 CHECK_INTERVAL = 6 * 60 * 60
@@ -101,6 +102,12 @@ class Plugin:
         self.self_error = None
         self.lepton_busy = False
         self.lepton_error = None
+        # a restart within CHECK_INTERVAL of the last check shows its results instead of checking again
+        cache = check_cache.load(CHECKS_FILE, self.version, {*COMPONENTS, *self._app_keys()}, time.time())
+        self.latest.update(cache["latest"])
+        self.self_latest = cache["self_latest"]
+        self.last_check = cache["checked_at"]
+        self.rate_limited_until = cache["rate_limited_until"]
         self.background = asyncio.get_running_loop().create_task(self._background())
 
     async def _unload(self):
@@ -136,6 +143,13 @@ class Plugin:
         except (OSError, ValueError, AttributeError):
             pass
         return defaults
+
+    def _save_checks(self):
+        try:
+            check_cache.save(CHECKS_FILE, self.version, self.last_check, self.latest, self.self_latest,
+                             self.rate_limited_until)
+        except (OSError, TypeError, ValueError) as exc:
+            decky.logger.warning(f"saving update check results failed: {exc}")
 
     def _save_settings(self):
         SETTINGS_FILE.parent.mkdir(parents=True, exist_ok=True)
@@ -270,6 +284,7 @@ class Plugin:
             self._check_self(), *(self._check(key) for key in [*COMPONENTS, *self._app_keys()]))
         if all(results):
             self.last_check = time.time()
+            self._save_checks()
         return all(results)
 
     async def _background(self):
@@ -336,6 +351,7 @@ class Plugin:
         try:
             self.self_latest = pick_self_release(await self._fetch_releases(self.self_repo), self.package_name)
             self.self_error = None
+            self._save_checks()
             return True
         except RateLimited:
             return False
@@ -368,6 +384,7 @@ class Plugin:
             self.rate_limited_until[host] = float(reset)
         else:
             self.rate_limited_until[host] = time.time() + (int(retry_after) if retry_after.isdigit() else 60)
+        self._save_checks()
         decky.logger.warning(self._rate_limit_message(host))
         if host == apps.GITHUB:
             await decky.emit("dd_state_changed", "github")
@@ -409,6 +426,7 @@ class Plugin:
             latest = pick_release(component, releases, self.settings["allow_prerelease"][key])
             self.latest[key] = latest
             self.errors[key] = None if latest else "No matching release found"
+            self._save_checks()
             return True
         except RateLimited:
             # the last result stays on screen; the panel shows the pause once
@@ -655,6 +673,7 @@ class Plugin:
             releases = await self._fetch_releases(app["repo"], per_page=15)
             self.latest[key], self.errors[key] = apps.pick_app_release(
                 releases, app["pattern"], app["allow_prerelease"])
+            self._save_checks()
             return True
         except RateLimited as exc:
             # the panel only shows GitHub's pause, so another host's goes on the app
