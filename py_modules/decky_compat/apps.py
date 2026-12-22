@@ -17,7 +17,9 @@ GITHUB = "github.com"
 APP_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.+()&'!-]{0,63}$")
 DIGEST = re.compile(r"^sha256:([0-9a-fA-F]{64})$")
 
-LEPTON14_TOOL = "lepton14_armada"
+LEPTON14_TOOL = "lepton14_dcl"
+# the Lepton 14 tool's name before 0.2.0
+OLD_LEPTON14_TOOL = "lepton14_armada"
 ARMADA_LEPTON_TOOL = "lepton_armada"
 ARMADA_LEPTON_DIR = Path("/usr/share/steam/compatibilitytools.d/lepton-armada")
 ARMADA_LAUNCHER = Path("/usr/libexec/armada/armada-game-launch")
@@ -248,10 +250,18 @@ def find_shortcuts(home, exe):
     return found
 
 
-def compat_tools(lepton14_installed):
+def current_tool_name(name):
+    """A saved compatibility tool name, with the Lepton 14 tool's old name replaced by the new one."""
+    return LEPTON14_TOOL if name == OLD_LEPTON14_TOOL else name
+
+
+def compat_tools(lepton14_installed, lepton14_steam_name=LEPTON14_TOOL):
+    """steam_name is what to give Steam: the Lepton 14 tool's old name until Steam has started with the new."""
     return [
-        {"name": LEPTON14_TOOL, "label": "Lepton 14 (Armada)", "available": lepton14_installed},
-        {"name": ARMADA_LEPTON_TOOL, "label": "Lepton (Armada)", "available": ARMADA_LEPTON_DIR.is_dir()},
+        {"name": LEPTON14_TOOL, "steam_name": lepton14_steam_name, "label": "Lepton 14 (DCL-Armada)",
+         "available": lepton14_installed},
+        {"name": ARMADA_LEPTON_TOOL, "steam_name": ARMADA_LEPTON_TOOL, "label": "Lepton (Armada)",
+         "available": ARMADA_LEPTON_DIR.is_dir()},
     ]
 
 

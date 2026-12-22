@@ -35,11 +35,11 @@ class LeptonLockTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.home = Path(self.tmp.name) / "home"
-        self.tool = self.home / ".steam" / "steam" / "compatibilitytools.d" / "lepton14_armada"
+        self.tool = self.home / ".steam" / "steam" / "compatibilitytools.d" / "lepton14_dcl"
         write(self.tool / "tested-lepton", "# comment\n" + TESTED)
         self.steamapps = self.home / ".local" / "share" / "Steam" / "steamapps"
         self.steam_lepton = self.steamapps / "common" / "Lepton 14"
-        self.pins = self.home / ".local" / "share" / "lepton14-armada" / "lepton"
+        self.pins = self.home / ".local" / "share" / "lepton14-dcl" / "lepton"
         self.pin = self.pins / "v3-i3"
 
     def tearDown(self):

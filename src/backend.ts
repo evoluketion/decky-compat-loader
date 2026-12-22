@@ -32,7 +32,7 @@ export interface Prerequisite {
   url: string;
 }
 
-// The Lepton 14 build the installed Lepton 14 (Armada) was tested with, and the copy of it the tool runs
+// The Lepton 14 build the installed Lepton 14 (DCL-Armada) was tested with, and the copy of it the tool runs
 export interface LeptonState {
   // unmanaged: the tool names no tested build; kept: the copy exists; keeping: Steam has the tested build
   // and the copy is being made; untested: Steam has another build; missing: no Lepton 14 at all
@@ -78,6 +78,16 @@ export const leptonDownloadFailed = (error: string) => call<[string], State>("le
 export const leptonDownloadProgress = (depot: number) => call<[number], number>("lepton_download_progress", depot);
 export const finishLeptonDownload = (folders: string[]) =>
   call<[string[]], State>("finish_lepton_download", folders);
+// Games to move from the Lepton 14 tool's old name to the new one; ready once Steam has started with the new one
+export interface LeptonRename {
+  ready: boolean;
+  from: string;
+  to: string;
+  appids: number[];
+}
+export const leptonRenameState = () => call<[], LeptonRename | null>("lepton_rename_state");
+export const finishLeptonRename = () => call<[], State>("finish_lepton_rename");
+export const leptonRenameLog = (text: string) => call<[string], void>("lepton_rename_log", text);
 export const cancelInstall = (key: ComponentKey) => call<[ComponentKey], State>("cancel_install", key);
 
 export interface AppRelease extends Release {
@@ -108,6 +118,8 @@ export interface AppState {
 
 export interface CompatTool {
   name: string;
+  // the name to give Steam, which is the Lepton 14 tool's old name until Steam has started with the new one
+  steam_name: string;
   label: string;
   available: boolean;
 }

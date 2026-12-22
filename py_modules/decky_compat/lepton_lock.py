@@ -1,4 +1,4 @@
-"""The Lepton 14 build the installed lepton14_armada release was tested with, and the copy of it the tool runs.
+"""The Lepton 14 build the installed lepton14_dcl release was tested with, and the copy of it the tool runs.
 
 The tool's launcher keeps the copy itself when Steam has that build installed. This module reports where things
 stand and makes the copy from Steam's install, or from a download of the build's depots, in the same folder and
@@ -25,7 +25,7 @@ MANIFEST_ID = re.compile(r"^[0-9]{1,20}$")
 
 
 def data_dir(home):
-    return Path(home) / ".local" / "share" / "lepton14-armada"
+    return Path(home) / ".local" / "share" / "lepton14-dcl"
 
 
 def steam_root(home):

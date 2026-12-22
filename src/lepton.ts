@@ -4,10 +4,14 @@ import {
   Progress,
   State,
   finishLeptonDownload,
+  finishLeptonRename,
   leptonDownloadFailed,
   leptonDownloadProgress,
   leptonDownloadStarted,
+  leptonRenameLog,
+  leptonRenameState,
 } from "./backend";
+import { compatToolOf, moveCompatTool, waitForLibrary } from "./steam";
 
 const LEPTON_APPID = 5181730;
 // Steam prints "Downloading depot ..." within a second when it is online
@@ -125,5 +129,50 @@ export async function downloadTestedLepton(lepton: LeptonState, onState: (s: Sta
     toaster.toast({ title: "Lepton 14 download failed", body: message });
   } finally {
     setStage(null);
+  }
+}
+
+/**
+ * Moves Steam's games from the Lepton 14 tool's old name to the new one, once Steam has started with the new
+ * one installed, then has the old folder removed. A game whose change doesn't take is put back, and the old
+ * folder stays until every game Steam has is off the old name.
+ */
+export async function renameLeptonTool(): Promise<void> {
+  const rename = await leptonRenameState();
+  if (!rename?.ready) return;
+  if (!(await waitForLibrary())) {
+    await leptonRenameLog("Steam's library didn't load; leaving the old Lepton 14 tool for the next start");
+    return;
+  }
+  const results: string[] = [];
+  let moved = 0;
+  for (const appid of rename.appids) {
+    const result = await moveCompatTool(appid, rename.from, rename.to);
+    results.push(`${appid} ${result}`);
+    if (result === "failed") {
+      await leptonRenameLog(`stopped: ${results.join(", ")}`);
+      toaster.toast({
+        title: "Couldn't move a game to Lepton 14 (DCL-Armada)",
+        body: "It stays on Lepton 14 (Armada) for now; restart Steam to try again",
+      });
+      return;
+    }
+    if (result === "moved") moved++;
+  }
+  // nothing Steam has may be left on the old name, or unread, before its folder goes
+  for (const appid of rename.appids) {
+    const tool = await compatToolOf(appid);
+    if (tool === undefined || tool === rename.from) {
+      await leptonRenameLog(`not finished, ${appid} is ${tool ?? "unknown"}: ${results.join(", ")}`);
+      return;
+    }
+  }
+  await leptonRenameLog(`moved: ${results.join(", ")}`);
+  await finishLeptonRename();
+  if (moved) {
+    toaster.toast({
+      title: "Lepton 14 (Armada) is now Lepton 14 (DCL-Armada)",
+      body: `${moved} ${moved === 1 ? "game was" : "games were"} moved to the new name`,
+    });
   }
 }

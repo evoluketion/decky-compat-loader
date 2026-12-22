@@ -472,7 +472,8 @@ function AppDetailsModal({
           selectedOption={app.compat_tool}
           onChange={async (option) => {
             apply(await setAppCompatTool(app.id, option.data));
-            setShortcutTool(app.shortcut, option.data);
+            const tool = compatTools.find((t) => t.name === option.data);
+            setShortcutTool(app.shortcut, tool?.steam_name ?? option.data);
           }}
         />
         {inSteam ? (

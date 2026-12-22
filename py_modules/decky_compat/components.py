@@ -37,15 +37,18 @@ TURNIP = Component(
 )
 LEPTON14 = Component(
     key="lepton14",
-    label="Lepton 14 (Armada)",
-    repo="evoluketion/lepton14-armada",
-    asset=re.compile(r"^lepton14_armada-.+\.tar\.gz$"),
+    label="Lepton 14 (DCL-Armada)",
+    repo="evoluketion/lepton14-dcl",
+    asset=re.compile(r"^lepton14_dcl-.+\.tar\.gz$"),
     tag_prefix=re.compile(r"^v"),
 )
 COMPONENTS = {c.key: c for c in (PROTON, TURNIP, LEPTON14)}
 
 # Steam ties each app to the tool's internal name, so there is one folder, replaced on update.
-LEPTON14_FOLDER = "lepton14_armada"
+LEPTON14_FOLDER = "lepton14_dcl"
+# Releases before 0.2.0 were named lepton14_armada. That folder stays until Steam's games are moved to the
+# new name, since Steam only learns of a new tool when it starts.
+OLD_LEPTON14_FOLDER = "lepton14_armada"
 # The wrapper runs Steam's own Lepton 14 install.
 LEPTON14_BASE_APPID = 5181730
 
@@ -112,8 +115,14 @@ def _proton_version(folder):
     return None
 
 
+def lepton14_dir(home):
+    """The installed Lepton 14 tool's folder: the new name's, unless only the old one is installed."""
+    new, old = proton_dir(home) / LEPTON14_FOLDER, proton_dir(home) / OLD_LEPTON14_FOLDER
+    return old if not (new / PROTON_VDF).is_file() and (old / PROTON_VDF).is_file() else new
+
+
 def _lepton14_installed(home):
-    folder = proton_dir(home) / LEPTON14_FOLDER
+    folder = lepton14_dir(home)
     if not (folder / PROTON_VDF).is_file():
         return []
     try:
