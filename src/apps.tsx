@@ -40,6 +40,7 @@ import {
   shortcutSpec,
 } from "./backend";
 import { ProgressRow, RowHeader, isActive, mb } from "./common";
+import { showUpdate } from "./notes";
 import { ensureShortcut, removeShortcut, setShortcutTool, shortcutExists } from "./steam";
 
 // Steam's text field hands extra props to its <input>, but @decky/ui's type leaves placeholder out
@@ -561,7 +562,12 @@ function AppRow({
         onCancel={async () => onState(await cancelApp(app.id))}
         action={action}
         actionDisabled={!app.latest || app.busy}
-        onAction={async () => onState(await installApp(app.id))}
+        onAction={async () => {
+          const start = async () => onState(await installApp(app.id));
+          if (app.latest && app.status !== "missing" && app.update_available) {
+            showUpdate(app.key, app.name, app.latest.tag, start);
+          } else await start();
+        }}
       />
       {active && <ProgressRow progress={progress!} installing="Checking and saving the APK" />}
     </>

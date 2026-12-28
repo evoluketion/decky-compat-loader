@@ -44,9 +44,15 @@ checked in the last two minutes reuses that result. If the limit is reached anyw
 GitHub's reset time, shown under the button, even across a restart, and the last known versions stay on
 screen.
 
+An update button opens a window with the release notes of every version since the installed one, newest
+first, and **Update** there starts the update. Compatibility tools and the plugin are compared by version,
+Android apps by publish date. Pre-releases are only listed where they are allowed. If the notes can't be
+loaded, or the installed version isn't among the repo's releases, the window says so and the update still
+works. Very long notes are shortened. Installing or reinstalling starts straight away.
+
 The plugin checks its own releases the same way. When a newer
 `decky-compat-loader-v<version>.zip` is out, a notification appears and the panel shows an update
-button that hands the zip to Decky's installer. Decky asks you to confirm, checks the zip against
+button. **Update** in its window hands the zip to Decky's installer. Decky asks you to confirm, checks the zip against
 GitHub's SHA-256, replaces the plugin and reloads it. Settings and the app list are kept. The dev
 build has no `repository` in its `package.json`, so it never offers to update itself.
 

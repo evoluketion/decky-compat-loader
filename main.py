@@ -11,7 +11,7 @@ from pathlib import Path
 import aiohttp
 import decky
 
-from decky_compat import apps, check_cache, lepton_lock, lepton_rename, lepton_wallpaper
+from decky_compat import apps, check_cache, lepton_lock, lepton_rename, lepton_wallpaper, release_notes
 from decky_compat.components import (
     COMPONENTS,
     LEPTON14,
@@ -44,6 +44,10 @@ CHUNK = 1 << 20
 CHECK_INTERVAL = 6 * 60 * 60
 TICK = 60
 RELEASE_CACHE_SECONDS = 120
+COMPONENT_RELEASES = 30
+APP_RELEASES = 15
+# GitHub's most per request, for release notes when the usual list doesn't reach the installed version
+ALL_RELEASES = 100
 APP_PREFIX = "app:"
 SELF_KEY = "plugin"
 # notified[] key for "Steam has a Lepton 14 build the tool was not tested with"
@@ -400,7 +404,7 @@ class Plugin:
             await decky.emit("dd_state_changed", "github")
         return RateLimited(self._rate_limit_message(host))
 
-    async def _fetch_releases(self, repo, per_page=30):
+    async def _fetch_releases(self, repo, per_page=COMPONENT_RELEASES):
         cached = self.release_cache.get((repo, per_page))
         if cached and time.time() - cached[0] < RELEASE_CACHE_SECONDS:
             return cached[1]
@@ -426,6 +430,58 @@ class Plugin:
                     raise RuntimeError(f"{host} did not answer like GitHub, Gitea or Forgejo")
         self.release_cache[(repo, per_page)] = (time.time(), releases)
         return releases
+
+    async def _releases_with(self, repo, per_page, tag):
+        """The repo's releases, from the last check at any age if the tag is in them, to spare GitHub's limit."""
+        cached = self.release_cache.get((repo, per_page))
+        if cached and any(r.get("tag_name") == tag for r in cached[1]):
+            return cached[1]
+        return await self._fetch_releases(repo, per_page)
+
+    def _notes_source(self, key):
+        """(repo, usual list length, installed version, release to install, picker) for release_notes, or None."""
+        if key == SELF_KEY:
+            latest = self.self_latest
+            return latest and (self.self_repo, COMPONENT_RELEASES, self.version, latest, lambda releases: (
+                release_notes.versioned(releases, release_notes.SELF_TAG, self.version, latest["tag"])))
+        latest = self.latest.get(key)
+        if not latest:
+            return None
+        if key.startswith(APP_PREFIX):
+            app = self.settings["apps"].get(key.removeprefix(APP_PREFIX))
+            if not app:
+                return None
+            # a file this plugin didn't install could be any version
+            current = (app.get("installed") or {}).get("tag") if self._apk_status(app) == "current" else None
+            return app["repo"], APP_RELEASES, current, latest, lambda releases: (
+                release_notes.app(releases, app["pattern"], current, latest["tag"], app["allow_prerelease"]))
+        component = COMPONENTS[key]
+        found = installed(component, HOME)
+        current = found[0]["version"] if found else None
+        return component.repo, COMPONENT_RELEASES, current, latest, lambda releases: (
+            release_notes.versioned(releases, component.tag_prefix, current, latest["tag"],
+                                    self.settings["allow_prerelease"][key]))
+
+    async def get_release_notes(self, key):
+        """Notes for every version after the installed one, up to the one an update installs."""
+        result = {"releases": [], "complete": True, "older": False, "current": None, "error": None}
+        try:
+            source = await asyncio.to_thread(self._notes_source, key)
+            if not source:
+                raise RuntimeError("No release found")
+            repo, per_page, result["current"], latest, pick = source
+            releases = await self._releases_with(repo, per_page, latest["tag"])
+            result.update(await asyncio.to_thread(pick, releases))
+            # a shorter list than asked for is the whole list
+            if not result["complete"] and len(releases) >= per_page:
+                more = await self._releases_with(repo, ALL_RELEASES, latest["tag"])
+                result.update(await asyncio.to_thread(pick, more))
+        except Exception as exc:
+            decky.logger.warning(f"release notes for {key} failed: {exc}")
+            # notes already picked from the shorter list are still shown, marked incomplete
+            if not result["releases"]:
+                result["error"] = str(exc) or type(exc).__name__
+        return result
 
     async def _check(self, key):
         if key.startswith(APP_PREFIX):
@@ -680,7 +736,7 @@ class Plugin:
         # that to GitHub's limit; with no network at all the GitHub checks fail too and bring the retry
         elsewhere = apps.split_repo(app["repo"])[0] != apps.GITHUB
         try:
-            releases = await self._fetch_releases(app["repo"], per_page=15)
+            releases = await self._fetch_releases(app["repo"], per_page=APP_RELEASES)
             self.latest[key], self.errors[key] = apps.pick_app_release(
                 releases, app["pattern"], app["allow_prerelease"])
             self._save_checks()
@@ -778,7 +834,7 @@ class Plugin:
     async def preview_app(self, repo, pattern, allow_prerelease=False):
         try:
             repo, pattern = apps.parse_repo(repo), apps.parse_pattern(pattern)
-            releases = await self._fetch_releases(repo, per_page=15)
+            releases = await self._fetch_releases(repo, per_page=APP_RELEASES)
             release, error = apps.pick_app_release(releases, pattern, bool(allow_prerelease))
             return {"error": error, "release": release}
         except Exception as exc:

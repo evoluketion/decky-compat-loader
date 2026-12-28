@@ -187,6 +187,32 @@ export interface GithubStatus {
 
 export const getGithubStatus = () => call<[], GithubStatus>("get_github_status");
 
+export interface NotedRelease {
+  tag: string;
+  version: string;
+  name: string;
+  prerelease: boolean;
+  published: string | null;
+  // markdown
+  body: string;
+  // the body was too long and its end is missing
+  cut: boolean;
+}
+
+export interface ReleaseNotes {
+  // each version after the installed one, newest first
+  releases: NotedRelease[];
+  // false when the installed version isn't in the project's release list, so some may be missing
+  complete: boolean;
+  // the version to install is not newer than the installed one
+  older: boolean;
+  current: string | null;
+  error: string | null;
+}
+
+/** key is a component's key, an app's key, or "plugin". */
+export const getReleaseNotes = (key: string) => call<[string], ReleaseNotes>("get_release_notes", key);
+
 export interface SelfRelease {
   version: string;
   tag: string;
