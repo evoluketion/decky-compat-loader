@@ -2,6 +2,7 @@
   "name": "decky-compat-loader",
   "version": "0.1.0",
   "repository": "https://github.com/evoluketion/decky-compat-loader",
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "build": "shx rm -rf dist && rollup -c",

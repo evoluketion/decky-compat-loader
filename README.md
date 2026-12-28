@@ -100,3 +100,7 @@ terminal, because `sudo` needs one to ask for the password.
 Both builds manage the same compatibility tool folders, so installing a component from both
 overwrites the same files. Disable the released plugin while testing to avoid duplicate toasts and
 update checks.
+
+## License
+
+[MIT](LICENSE)
