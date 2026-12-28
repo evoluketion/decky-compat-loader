@@ -110,4 +110,6 @@ update checks.
 
 ## License
 
-[MIT](LICENSE)
+Copyright (c) 2026 evoluketion
+
+[GPL-3.0](LICENSE). Anyone who shares a changed version has to share its source under the same license.
