@@ -6,6 +6,7 @@ import shutil
 import struct
 import zipfile
 from pathlib import Path
+from urllib.parse import quote, unquote, urlsplit
 
 REPO = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/[A-Za-z0-9._-]{1,100}$")
 REPO_URL = re.compile(r"^(?:https?://)?(?:www\.)?github\.com/([^/\s]+/[^/\s#?]+)", re.I)
@@ -14,6 +15,12 @@ HOST_URL = re.compile(
     r"^(?:https?://)?((?:[a-z0-9-]+\.)+[a-z0-9-]+(?::\d{1,5})?|[a-z0-9-]+:\d{1,5})/([^/\s]+)/([^/\s#?]+)", re.I)
 HOST_REPO_PART = re.compile(r"^(?!\.{1,2}$)[A-Za-z0-9._-]{1,100}$")
 GITHUB = "github.com"
+GITLAB = "gitlab.com"
+# marks a stored repo as GitLab's, since a self-hosted one can't be told from Gitea by its address
+GITLAB_PREFIX = "gitlab:"
+# GitLab has no pre-release flag, so the tag has to say it: v1.2-beta.3, 1.2rc1, nightly
+PRERELEASE_TAG = re.compile(
+    r"(?<![a-z])(?:alpha|beta|rc|pre|preview|prerelease|dev|nightly|canary|snapshot)(?![a-z])", re.I)
 APP_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.+()&'!-]{0,63}$")
 DIGEST = re.compile(r"^sha256:([0-9a-fA-F]{64})$")
 
@@ -26,10 +33,21 @@ ARMADA_LAUNCHER = Path("/usr/libexec/armada/armada-game-launch")
 CHUNK = 1 << 20
 
 
-def parse_repo(text):
-    """Accept owner/repo or any URL inside a GitHub, Gitea or Forgejo repo.
+def _parse_gitlab(host, text):
+    """gitlab:host/group/repo from a link, where groups can be nested and /-/ starts GitLab's own pages."""
+    path = re.split(r"[?#\s]", re.sub(r"^https?://", "", text, flags=re.I))[0].partition("/")[2]
+    path = path.partition("/-/")[0].removesuffix("/-").strip("/").removesuffix(".git")
+    parts = path.split("/")
+    if len(parts) < 2 or not all(HOST_REPO_PART.match(part) for part in parts):
+        raise ValueError(f"Repository link should look like owner/repo or https://{host}/owner/repo")
+    return f"{GITLAB_PREFIX}{host}/{path}"
 
-    Returns owner/repo for GitHub and host/owner/repo for anything else.
+
+def parse_repo(text, source=None):
+    """Accept owner/repo or any URL inside a GitHub, GitLab, Gitea or Forgejo repo.
+
+    Returns owner/repo for GitHub, gitlab:host/group/repo for GitLab and host/owner/repo for anything else.
+    source "gitlab" says that owner/repo is on gitlab.com, and that a link to a site of its own is a GitLab one.
     """
     text = (text or "").strip()
     match = REPO_URL.match(text)
@@ -37,9 +55,16 @@ def parse_repo(text):
         text = match.group(1)
     elif match := HOST_URL.match(text):
         host, owner, name = match.group(1).lower(), match.group(2), match.group(3).removesuffix(".git")
+        if source == "gitlab" or host in (GITLAB, f"www.{GITLAB}") or "/-/" in text:
+            return _parse_gitlab(host.removeprefix("www."), text)
         if not HOST_REPO_PART.match(owner) or not HOST_REPO_PART.match(name):
             raise ValueError(f"Repository link should look like https://{host}/owner/repo")
         return f"{host}/{owner}/{name}"
+    elif source == "gitlab":
+        # a link that stops at the owner would otherwise pass as owner/repo
+        if "://" in text or re.match(r"(?:www\.)?gitlab\.com(?:/|$)", text, re.I):
+            raise ValueError(f"Repository link should look like https://{GITLAB}/owner/repo")
+        return _parse_gitlab(GITLAB, f"{GITLAB}/{text}")
     text = text.removesuffix(".git").strip("/")
     if not REPO.match(text):
         raise ValueError("Repository should look like owner/repo, or be a full link if it isn't on GitHub")
@@ -48,6 +73,9 @@ def parse_repo(text):
 
 def split_repo(repo):
     """(host, owner/repo) for a repo as parse_repo returns it."""
+    if repo.startswith(GITLAB_PREFIX):
+        host, path = repo.removeprefix(GITLAB_PREFIX).split("/", 1)
+        return host, path
     if repo.count("/") == 2:
         host, path = repo.split("/", 1)
         return host, path
@@ -55,12 +83,50 @@ def split_repo(repo):
 
 
 def releases_request(repo, per_page):
-    """(url, headers) listing a repo's releases. Gitea and Forgejo answer in GitHub's format."""
+    """(url, headers) listing a repo's releases. Gitea and Forgejo answer in GitHub's format, GitLab in its own."""
     host, path = split_repo(repo)
     if host == GITHUB:
         return (f"https://api.github.com/repos/{path}/releases?per_page={per_page}",
                 {"Accept": "application/vnd.github+json"})
+    if repo.startswith(GITLAB_PREFIX):
+        return (f"https://{host}/api/v4/projects/{quote(path, safe='')}/releases?per_page={per_page}",
+                {"Accept": "application/json"})
     return f"https://{host}/api/v1/repos/{path}/releases?limit={per_page}", {"Accept": "application/json"}
+
+
+def _gitlab_asset(link):
+    """A release link as a GitHub asset, or None if it isn't https, since GitLab gives no checksum to check it by."""
+    url = link.get("direct_asset_url") or link.get("url") or ""
+    if not url.lower().startswith("https://"):
+        return None
+    name = link.get("name") or ""
+    # a link's name is free text, such as "Android app"; the file's name is then in one of its addresses
+    if not name.lower().endswith(".apk"):
+        files = [unquote(urlsplit(u or "").path).rsplit("/", 1)[-1] for u in (url, link.get("url"))]
+        name = next((f for f in files if f.lower().endswith(".apk")), name)
+    return {"id": link.get("id"), "name": name, "browser_download_url": url}
+
+
+def github_format(repo, releases):
+    """Releases as GitHub lists them, whichever host they came from."""
+    if not repo.startswith(GITLAB_PREFIX):
+        return releases
+    result = []
+    for release in releases:
+        tag = release.get("tag_name") or ""
+        links = (release.get("assets") or {}).get("links") or []
+        result.append({
+            "tag_name": tag,
+            "name": release.get("name"),
+            "body": release.get("description"),
+            "draft": bool(release.get("upcoming_release")),
+            "prerelease": bool(PRERELEASE_TAG.search(tag)),
+            "created_at": release.get("created_at"),
+            "published_at": release.get("released_at"),
+            "html_url": (release.get("_links") or {}).get("self"),
+            "assets": [asset for asset in map(_gitlab_asset, links) if asset],
+        })
+    return result
 
 
 def parse_pattern(text):

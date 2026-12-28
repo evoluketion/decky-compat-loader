@@ -3,8 +3,8 @@
 <img width="1920" height="1080" alt="20261130131052_1" src="https://github.com/user-attachments/assets/28d20d88-dc48-49ee-900a-70a60e75dd54" />
 
 Decky plugin that installs and updates DroidDeck Proton, DroidDeck Turnip, Lepton 14 (DCL-Armada) and
-Android apps from GitHub releases. Android apps can also come from Gitea and Forgejo sites such as
-Codeberg.
+Android apps from GitHub releases. Android apps can also come from GitLab, and from Gitea and
+Forgejo sites such as Codeberg.
 
 | Component | Source | Installed to |
 |---|---|---|
@@ -59,17 +59,22 @@ build has no `repository` in its `package.json`, so it never offers to update it
 ## Android apps
 
 Add an app with its repository, a pattern for the APK in its releases (`*` matches anything, such as
-`MyApp-*-arm64-v8a.apk`), a name and a folder. The repository is `owner/repo` for GitHub, or a link to a
-public GitHub, Gitea or Forgejo repository (`https://codeberg.org/owner/repo`), with the Source setting
-picking which. GitLab is not supported. The **?** button in the dialog explains each option. The pattern has to match
-exactly one APK per release; "Check pattern" shows what it matches. The APK is saved as
-`<folder>/<name>/<name>.apk`, with the folder defaulting to `~/roms/android`. Changing the default only
-affects apps added afterwards, and an app's name and folder are fixed once it is added.
+`MyApp-*-arm64-v8a.apk`), a name and a folder. The repository is `owner/repo` for GitHub or gitlab.com,
+or a link to a public GitHub, GitLab, Gitea or Forgejo repository (`https://gitlab.com/owner/repo`), with
+the Source setting picking which. Self-hosted GitLab servers and nested groups work too. The **?** button
+in the dialog explains each option. The pattern has to match exactly one APK per release; "Check pattern"
+shows what it matches. The APK is saved as `<folder>/<name>/<name>.apk`, with the folder defaulting to
+`~/roms/android`. Changing the default only affects apps added afterwards, and an app's name and folder
+are fixed once it is added.
 
 Updates overwrite that file. Lepton notices the APK changed the next time the app starts and reinstalls
 it, keeping the app's data. The newest release by publish date counts as the latest, and downloads are
-checked against the SHA-256 GitHub publishes for each release file. Gitea and Forgejo publish none, so
-those downloads are only checked to be a valid APK.
+checked against the SHA-256 GitHub publishes for each release file. GitLab, Gitea and Forgejo publish
+none, so those downloads are only checked to be a valid APK.
+
+GitLab doesn't mark pre-releases, so a release there counts as one when its tag has a word such as
+`alpha`, `beta`, `rc` or `nightly` in it. Its APKs have to be links in the release's assets, not only in
+the release notes, and the links have to be `https`.
 
 After the first download the app is added to Steam with Lepton 14 (DCL-Armada) as its compatibility tool
 (Armada's own Lepton when Lepton 14 is not installed), which can be changed per app. A Steam shortcut

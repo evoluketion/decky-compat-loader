@@ -160,12 +160,12 @@ export interface Preview {
 }
 
 export const getAppsState = () => call<[], AppsState>("get_apps_state");
-export const previewApp = (repo: string, pattern: string, allowPrerelease = false) =>
-  call<[string, string, boolean], Preview>("preview_app", repo, pattern, allowPrerelease);
-export const addApp = (repo: string, pattern: string, name: string, folder: string) =>
-  call<[string, string, string, string], AppsResult>("add_app", repo, pattern, name, folder);
-export const editApp = (id: string, repo: string, pattern: string) =>
-  call<[string, string, string], AppsResult>("edit_app", id, repo, pattern);
+export const previewApp = (repo: string, pattern: string, allowPrerelease: boolean, source: string) =>
+  call<[string, string, boolean, string], Preview>("preview_app", repo, pattern, allowPrerelease, source);
+export const addApp = (repo: string, pattern: string, name: string, folder: string, source: string) =>
+  call<[string, string, string, string, string], AppsResult>("add_app", repo, pattern, name, folder, source);
+export const editApp = (id: string, repo: string, pattern: string, source: string) =>
+  call<[string, string, string, string], AppsResult>("edit_app", id, repo, pattern, source);
 export const removeApp = (id: string, deleteFiles: boolean) =>
   call<[string, boolean], AppsResult>("remove_app", id, deleteFiles);
 export const browseStart = (folder: string) => call<[string], string>("browse_start", folder);
