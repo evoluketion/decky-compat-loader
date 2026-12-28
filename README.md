@@ -85,6 +85,13 @@ shortcut.
 Install the zip from Decky's Developer settings ("Install plugin from ZIP"), or copy
 `out/decky-compat-loader/` to `~/homebrew/plugins/` and restart `plugin_loader`.
 
+## Test
+
+    npm run typecheck
+    PYTHONPATH=py_modules python3 -m unittest discover -s tests
+
+CI runs both on pull requests and on pushes to `main`.
+
 ## Development build
 
     ./scripts/package.sh --dev              # -> out/decky-compat-loader-dev-v<version>.zip
@@ -100,3 +107,9 @@ terminal, because `sudo` needs one to ask for the password.
 Both builds manage the same compatibility tool folders, so installing a component from both
 overwrites the same files. Disable the released plugin while testing to avoid duplicate toasts and
 update checks.
+
+## License
+
+Copyright (c) 2026 evoluketion
+
+[GPL-3.0](LICENSE). Anyone who shares a changed version has to share its source under the same license.
