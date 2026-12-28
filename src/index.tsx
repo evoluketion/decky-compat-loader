@@ -2,6 +2,7 @@ import { addEventListener, definePlugin, removeEventListener, toaster } from "@d
 import {
   ButtonItem,
   ConfirmModal,
+  DropdownItem,
   Field,
   PanelSection,
   PanelSectionRow,
@@ -22,6 +23,8 @@ import {
   SelfState,
   ShortcutSpec,
   State,
+  Wallpaper,
+  WallpaperState,
   cancelInstall,
   checkUpdates,
   getSelfState,
@@ -32,6 +35,7 @@ import {
   installSelfUpdate,
   removeOldVersions,
   setAllowPrerelease,
+  setLeptonWallpaper,
 } from "./backend";
 import { ProgressRow, RowHeader, indent, isActive, mb } from "./common";
 import { downloadStage, downloadTestedLepton, onDownloadStage, renameLeptonTool } from "./lepton";
@@ -148,6 +152,7 @@ function ComponentRow({
             </PanelSectionRow>
           )}
           {lepton && <LeptonRows lepton={lepton} onState={onState} />}
+          {state.wallpaper && <WallpaperRow wallpaper={state.wallpaper} onState={onState} />}
           {state.key === "proton" && old.length > 0 && (
             <PanelSectionRow>
               <ButtonItem
@@ -404,6 +409,34 @@ function LeptonRows({ lepton, onState }: { lepton: LeptonState; onState: (s: Sta
       )}
       <LeptonProgress />
     </>
+  );
+}
+
+const WALLPAPERS: Record<Wallpaper, string> = {
+  lepton: "Lepton",
+  armada: "Armada",
+  steamos: "SteamOS",
+  android: "Android",
+};
+
+function WallpaperRow({ wallpaper, onState }: { wallpaper: WallpaperState; onState: (s: State) => void }) {
+  return (
+    <PanelSectionRow>
+      <DropdownItem
+        label="Loading wallpaper"
+        description="Shows while an Android app loads, from its next start."
+        bottomSeparator="none"
+        rgOptions={wallpaper.options.map((w) => ({ data: w, label: WALLPAPERS[w] }))}
+        selectedOption={wallpaper.current}
+        onChange={async (option) => {
+          try {
+            onState(await setLeptonWallpaper(option.data));
+          } catch (e) {
+            toaster.toast({ title: "Changing the wallpaper failed", body: String(e) });
+          }
+        }}
+      />
+    </PanelSectionRow>
   );
 }
 

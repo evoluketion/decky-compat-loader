@@ -11,7 +11,7 @@ from pathlib import Path
 import aiohttp
 import decky
 
-from decky_compat import apps, check_cache, lepton_lock, lepton_rename
+from decky_compat import apps, check_cache, lepton_lock, lepton_rename, lepton_wallpaper
 from decky_compat.components import (
     COMPONENTS,
     LEPTON14,
@@ -180,6 +180,7 @@ class Plugin:
             "progress": self.progress.get(key),
             "prerequisite": self._prerequisite(component),
             "lepton": self._lepton_state() if component is LEPTON14 else None,
+            "wallpaper": self._wallpaper_state() if component is LEPTON14 and found else None,
         }
 
     @staticmethod
@@ -199,6 +200,15 @@ class Plugin:
         state["busy"] = self.lepton_busy
         state["error"] = self.lepton_error
         return state
+
+    @staticmethod
+    def _wallpaper_state():
+        options = lepton_wallpaper.options(HOME, lepton14_dir(HOME))
+        return {"options": options, "current": lepton_wallpaper.current(HOME, options)} if options else None
+
+    async def set_lepton_wallpaper(self, choice):
+        await asyncio.to_thread(lepton_wallpaper.choose, HOME, lepton14_dir(HOME), str(choice))
+        return await self.get_state()
 
     async def _keep_lepton(self):
         """Copies Steam's Lepton 14 when it is the tested build, before a Steam update can replace it."""

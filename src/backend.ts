@@ -46,6 +46,13 @@ export interface LeptonState {
   error: string | null;
 }
 
+// What the Android home screen shows while a Lepton 14 app loads; only choices that have an image are listed
+export type Wallpaper = "lepton" | "armada" | "steamos" | "android";
+export interface WallpaperState {
+  options: Wallpaper[];
+  current: Wallpaper;
+}
+
 export interface ComponentState {
   key: ComponentKey;
   label: string;
@@ -62,6 +69,8 @@ export interface ComponentState {
   progress: Progress | null;
   prerequisite: Prerequisite | null;
   lepton: LeptonState | null;
+  // null when the installed tool can't change it
+  wallpaper: WallpaperState | null;
 }
 
 export type State = Record<ComponentKey, ComponentState>;
@@ -73,6 +82,7 @@ export const setAllowPrerelease = (key: ComponentKey, value: boolean) =>
 export const install = (key: ComponentKey) => call<[ComponentKey], State>("install", key);
 export const removeOldVersions = (key: ComponentKey) =>
   call<[ComponentKey], State>("remove_old_versions", key);
+export const setLeptonWallpaper = (choice: Wallpaper) => call<[Wallpaper], State>("set_lepton_wallpaper", choice);
 export const leptonDownloadStarted = () => call<[], State>("lepton_download_started");
 export const leptonDownloadFailed = (error: string) => call<[string], State>("lepton_download_failed", error);
 export const leptonDownloadProgress = (depot: number) => call<[number], number>("lepton_download_progress", depot);
