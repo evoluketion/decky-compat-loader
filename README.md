@@ -25,6 +25,11 @@ When Steam has another build, or no Lepton 14 at all, the panel offers "Get test
 downloads the tested build through Steam, about 500 MB. On a btrfs drive the copy shares its data with
 Steam's install.
 
+"Loading wallpaper" in its settings changes what Android's home screen shows for a moment while an app
+loads: Lepton's logo (the default), Armada's logo, the SteamOS image from your Steam install, or Android's
+own wallpaper. It applies to every Lepton 14 app from its next start, and only appears when the installed
+tool supports it, from 0.3.0.
+
 Lepton 14 (DCL-Armada) was called Lepton 14 (Armada), `lepton14_armada`, before its 0.2.0 release. It is
 not made by Armada's developers, and the new name keeps it apart from any Lepton 14 tool Armada ships.
 Updating from an old release installs `lepton14_dcl` next to the old folder. Steam only learns of a new
