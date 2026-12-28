@@ -49,10 +49,11 @@ const Input = TextField as FC<TextFieldProps & { placeholder?: string }>;
 const note = { fontSize: "12px", opacity: 0.8, marginTop: "8px", wordBreak: "break-all" } as const;
 const footerRow = { display: "flex", gap: "8px", justifyContent: "flex-end" };
 
-type Source = "github" | "gitea";
+type Source = "github" | "gitlab" | "gitea";
 
 const SOURCES: { data: Source; label: string }[] = [
   { data: "github", label: "GitHub" },
+  { data: "gitlab", label: "GitLab" },
   { data: "gitea", label: "Gitea or Forgejo" },
 ];
 
@@ -62,6 +63,11 @@ const REPO_FIELD: Record<Source, { label: string; description: string; placehold
     description: "owner/repo, or a link to the repository",
     placeholder: "ImranR98/Obtainium",
   },
+  gitlab: {
+    label: "GitLab repository",
+    description: "owner/repo on gitlab.com, or a link to the repository",
+    placeholder: "fdroid/fdroidclient",
+  },
   gitea: {
     label: "Repository link",
     description: "The full link, including the site",
@@ -69,14 +75,24 @@ const REPO_FIELD: Record<Source, { label: string; description: string; placehold
   },
 };
 
-// Stored repos are owner/repo for GitHub and host/owner/repo for anything else.
-const sourceOf = (repo: string): Source => (repo.split("/").length === 3 ? "gitea" : "github");
+// Stored repos are owner/repo for GitHub, gitlab:host/group/repo for GitLab and host/owner/repo for anything else.
+const GITLAB_PREFIX = "gitlab:";
+
+function sourceOf(repo: string): Source {
+  if (repo.startsWith(GITLAB_PREFIX)) return "gitlab";
+  return repo.split("/").length === 3 ? "gitea" : "github";
+}
+
+/** A stored repo without the GitLab marker, as it is shown. */
+const repoText = (repo: string) => (repo.startsWith(GITLAB_PREFIX) ? repo.slice(GITLAB_PREFIX.length) : repo);
 
 /** The source a pasted link belongs to, or null when the text isn't a link with a site in it. */
 function sourceOfLink(text: string): Source | null {
   const host = text.trim().match(/^(?:https?:\/\/)?([^/\s]+)\/[^/\s]+\/[^/\s]+/i)?.[1].toLowerCase();
   if (!host || !/[.:]/.test(host)) return null;
-  return host === "github.com" || host === "www.github.com" ? "github" : "gitea";
+  if (host === "github.com" || host === "www.github.com") return "github";
+  // /-/ is in the address of GitLab's own pages, such as /-/releases
+  return /^(www\.)?gitlab\./.test(host) || text.includes("/-/") ? "gitlab" : "gitea";
 }
 
 function HelpSection({ label, children }: { label: string; children: string[] }) {
@@ -102,8 +118,9 @@ function AppHelpModal({ closeModal }: { closeModal?: () => void }) {
         <HelpSection label="Source">
           {[
             "GitHub: type owner/repo, such as ImranR98/Obtainium, or paste a link to the repository.",
+            "GitLab: type owner/repo, such as fdroid/fdroidclient, or paste a link to the repository. A project's own GitLab server needs the full link, with GitLab picked as the source.",
             "Gitea or Forgejo: sites such as Codeberg or a project's own server. Paste the full link, such as https://codeberg.org/owner/repo.",
-            "The repository has to be public and publish APKs in its releases. GitLab isn't supported.",
+            "The repository has to be public and publish APKs in its releases.",
           ]}
         </HelpSection>
         <HelpSection label="APK file pattern">
@@ -121,7 +138,8 @@ function AppHelpModal({ closeModal }: { closeModal?: () => void }) {
         <HelpSection label="Updates">
           {[
             "The newest release by publish date counts as the latest. Pre-releases are skipped unless you turn them on in the app's settings.",
-            "GitHub downloads are checked against GitHub's SHA-256. Gitea and Forgejo don't publish one, so their downloads are only checked to be a valid APK.",
+            "GitLab doesn't mark pre-releases, so there a tag with a word such as alpha, beta or rc counts as one.",
+            "GitHub downloads are checked against GitHub's SHA-256. GitLab, Gitea and Forgejo don't publish one, so their downloads are only checked to be a valid APK.",
           ]}
         </HelpSection>
       </DialogBody>
@@ -149,7 +167,8 @@ export async function addToSteam(id: string, name: string, spec?: ShortcutSpec |
 function previewText(preview: Preview): string {
   if (preview.error || !preview.release) return `⚠ ${preview.error ?? "No matching release"}`;
   const r = preview.release;
-  return `Matches ${r.asset} (${mb(r.size)}) in ${r.tag}${r.prerelease ? " (pre-release)" : ""}`;
+  // GitLab doesn't give a file's size
+  return `Matches ${r.asset}${r.size ? ` (${mb(r.size)})` : ""} in ${r.tag}${r.prerelease ? " (pre-release)" : ""}`;
 }
 
 /** A typed path with a Browse button that opens Decky's folder picker. */
@@ -202,7 +221,7 @@ function AppModal({
   onState: (s: AppsState) => void;
 }) {
   const [source, setSource] = useState<Source>(app ? sourceOf(app.repo) : "github");
-  const [repo, setRepo] = useState(app ? (sourceOf(app.repo) === "gitea" ? `https://${app.repo}` : app.repo) : "");
+  const [repo, setRepo] = useState(app ? (sourceOf(app.repo) === "github" ? app.repo : `https://${repoText(app.repo)}`) : "");
   const [pattern, setPattern] = useState(app?.pattern ?? "");
   const [name, setName] = useState("");
   const [folder, setFolder] = useState(defaultDir);
@@ -222,13 +241,14 @@ function AppModal({
   const changeRepo = (text: string) => {
     setRepo(text);
     const linked = sourceOfLink(text);
-    if (linked) setSource(linked);
+    // an unknown site counts as Gitea, but a self-hosted GitLab looks the same, so a picked GitLab stays
+    if (linked && !(linked === "gitea" && source === "gitlab")) setSource(linked);
   };
 
-  // without a site in it, owner/repo would quietly be looked up on GitHub
+  // Gitea has no main site, so owner/repo alone would quietly be looked up on GitHub
   const wrongSource = () => {
     if (source !== "gitea" || sourceOfLink(repo)) return false;
-    setError("Paste the full link to the repository, including the site, such as https://codeberg.org/owner/repo");
+    setError(`Paste the full link to the repository, including the site, such as ${REPO_FIELD[source].placeholder}`);
     return true;
   };
 
@@ -236,15 +256,15 @@ function AppModal({
     run(async () => {
       setError(null);
       if (wrongSource()) return;
-      setPreview(await previewApp(repo, pattern, app?.allow_prerelease ?? false));
+      setPreview(await previewApp(repo, pattern, app?.allow_prerelease ?? false, source));
     });
 
   const save = () =>
     run(async () => {
       if (wrongSource()) return;
       const result: AppsResult = app
-        ? await editApp(app.id, repo, pattern)
-        : await addApp(repo, pattern, name, folder);
+        ? await editApp(app.id, repo, pattern, source)
+        : await addApp(repo, pattern, name, folder, source);
       onState(result.state);
       if (result.error) setError(result.error);
       else closeModal?.();
@@ -444,12 +464,12 @@ function AppDetailsModal({
           focusable
           label="Latest"
           bottomSeparator="none"
-          description={latest ? `${latest.asset} · ${mb(latest.size)}` : undefined}
+          description={latest ? latest.size ? `${latest.asset} · ${mb(latest.size)}` : latest.asset : undefined}
         >
           {latest ? `${latest.tag}${latest.prerelease ? " (pre-release)" : ""}` : "Unknown"}
         </Field>
         <Field focusable label="Repository" bottomSeparator="none">
-          {app.repo}
+          {repoText(app.repo)}
         </Field>
         <Field focusable label="Pattern" bottomSeparator="none">
           {app.pattern}

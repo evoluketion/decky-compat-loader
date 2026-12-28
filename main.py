@@ -420,14 +420,15 @@ class Plugin:
                         resp.headers.get("X-RateLimit-Remaining") == "0" or "Retry-After" in resp.headers):
                     raise await self._rate_limited(host, resp.headers)
                 if resp.status == 404:
-                    raise RepoNotFound(f"Repository {repo} not found")
+                    raise RepoNotFound(f"Repository {repo.removeprefix(apps.GITLAB_PREFIX)} not found")
                 resp.raise_for_status()
                 try:
                     releases = await resp.json()
                 except (aiohttp.ContentTypeError, ValueError):
                     releases = None
                 if not isinstance(releases, list):
-                    raise RuntimeError(f"{host} did not answer like GitHub, Gitea or Forgejo")
+                    raise RuntimeError(f"{host} did not answer like GitHub, GitLab, Gitea or Forgejo")
+        releases = apps.github_format(repo, releases)
         self.release_cache[(repo, per_page)] = (time.time(), releases)
         return releases
 
@@ -831,19 +832,19 @@ class Plugin:
     async def _result(self, error=None):
         return {"error": error, "state": await self.get_apps_state()}
 
-    async def preview_app(self, repo, pattern, allow_prerelease=False):
+    async def preview_app(self, repo, pattern, allow_prerelease=False, source=None):
         try:
-            repo, pattern = apps.parse_repo(repo), apps.parse_pattern(pattern)
+            repo, pattern = apps.parse_repo(repo, source), apps.parse_pattern(pattern)
             releases = await self._fetch_releases(repo, per_page=APP_RELEASES)
             release, error = apps.pick_app_release(releases, pattern, bool(allow_prerelease))
             return {"error": error, "release": release}
         except Exception as exc:
             return {"error": str(exc), "release": None}
 
-    async def add_app(self, repo, pattern, name, folder):
+    async def add_app(self, repo, pattern, name, folder, source=None):
         try:
             app = {
-                "repo": apps.parse_repo(repo),
+                "repo": apps.parse_repo(repo, source),
                 "pattern": apps.parse_pattern(pattern),
                 "name": apps.parse_name(name),
                 "dir": apps.parse_dir(folder, HOME) if (folder or "").strip() else self.settings["android_dir"],
@@ -863,12 +864,12 @@ class Plugin:
         await self._check(APP_PREFIX + app_id)
         return await self._result()
 
-    async def edit_app(self, app_id, repo, pattern):
+    async def edit_app(self, app_id, repo, pattern, source=None):
         app = self.settings["apps"].get(app_id)
         if not app:
             return await self._result("App not found")
         try:
-            app["repo"], app["pattern"] = apps.parse_repo(repo), apps.parse_pattern(pattern)
+            app["repo"], app["pattern"] = apps.parse_repo(repo, source), apps.parse_pattern(pattern)
         except ValueError as exc:
             return await self._result(str(exc))
         self.latest.pop(APP_PREFIX + app_id, None)
