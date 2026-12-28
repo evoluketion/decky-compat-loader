@@ -125,7 +125,7 @@ function AppHelpModal({ closeModal }: { closeModal?: () => void }) {
         </HelpSection>
       </DialogBody>
       <DialogFooter>
-        <Focusable style={footerRow} flow-children="horizontal">
+        <Focusable style={footerRow} flow-children="row">
           <DialogButton onClick={closeModal}>Close</DialogButton>
         </Focusable>
       </DialogFooter>
@@ -309,7 +309,7 @@ function AppModal({
         {error && <div style={{ ...note, color: "#ff6b6b" }}>{`⚠ ${error}`}</div>}
       </DialogBody>
       <DialogFooter>
-        <Focusable style={footerRow} flow-children="horizontal">
+        <Focusable style={footerRow} flow-children="row">
           <DialogButton disabled={working || !repo || !pattern} onClick={check}>
             Check pattern
           </DialogButton>
@@ -345,7 +345,7 @@ function FolderModal({
         {error && <div style={{ ...note, color: "#ff6b6b" }}>{`⚠ ${error}`}</div>}
       </DialogBody>
       <DialogFooter>
-        <Focusable style={footerRow} flow-children="horizontal">
+        <Focusable style={footerRow} flow-children="row">
           <DialogButton
             onClick={async () => {
               const result = await setAndroidDir(folder);
@@ -382,7 +382,7 @@ function RemoveModal({
         <div>{`Stops updating ${app.name} here. "Delete files" also deletes ${app.path} and its Steam shortcut.`}</div>
       </DialogBody>
       <DialogFooter>
-        <Focusable style={footerRow} flow-children="horizontal">
+        <Focusable style={footerRow} flow-children="row">
           <DialogButton onClick={() => choose(false)}>Remove</DialogButton>
           <DialogButton onClick={() => choose(true)}>Delete files</DialogButton>
         </Focusable>
@@ -496,7 +496,7 @@ function AppDetailsModal({
         )}
       </DialogBody>
       <DialogFooter>
-        <Focusable style={footerRow} flow-children="horizontal">
+        <Focusable style={footerRow} flow-children="row">
           <DialogButton
             disabled={app.busy}
             onClick={() => showModal(<AppModal app={app} defaultDir={defaultDir} onState={apply} />)}
