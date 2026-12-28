@@ -38,6 +38,7 @@ import {
   setLeptonWallpaper,
 } from "./backend";
 import { ProgressRow, RowHeader, indent, isActive, mb } from "./common";
+import { showUpdate } from "./notes";
 import { downloadStage, downloadTestedLepton, onDownloadStage, renameLeptonTool } from "./lepton";
 
 const CHECK_INTERVAL_MS = 10 * 60 * 1000;
@@ -118,7 +119,11 @@ function ComponentRow({
         onCancel={async () => onState(await cancelInstall(state.key))}
         action={pending ? `${action} ●` : action}
         actionDisabled={!latest || state.busy}
-        onAction={async () => onState(await install(state.key))}
+        onAction={async () => {
+          const start = async () => onState(await install(state.key));
+          if (latest && action === "Update") showUpdate(state.key, state.label, latest.version, start);
+          else await start();
+        }}
       />
       {active && <ProgressRow progress={progress!} />}
       {/* expanded, the bar sits under the download button instead */}
@@ -198,22 +203,23 @@ function SelfUpdateRow({ state }: { state: SelfState }) {
   const [starting, setStarting] = useState(false);
   const { latest } = state;
   if (!state.update_available || !latest) return null;
+  const update = async () => {
+    setStarting(true);
+    try {
+      await installSelfUpdate(manifest.name, latest);
+    } catch (e) {
+      toaster.toast({ title: `${manifest.name} update failed`, body: String(e) });
+    } finally {
+      setStarting(false);
+    }
+  };
   return (
     <PanelSectionRow>
       <ButtonItem
         layout="below"
         disabled={starting}
-        description={`Installed v${state.current}. Decky asks you to confirm, then reloads the plugin.`}
-        onClick={async () => {
-          setStarting(true);
-          try {
-            await installSelfUpdate(manifest.name, latest);
-          } catch (e) {
-            toaster.toast({ title: `${manifest.name} update failed`, body: String(e) });
-          } finally {
-            setStarting(false);
-          }
-        }}
+        description={`Installed v${state.current}. Shows what changed first.`}
+        onClick={() => showUpdate("plugin", manifest.name, `v${latest.version}`, update)}
       >
         {`Update ${manifest.name} to v${latest.version} ●`}
       </ButtonItem>

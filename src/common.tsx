@@ -1,4 +1,4 @@
-import { DialogButton, Focusable, PanelSectionRow, ProgressBar } from "@decky/ui";
+import { DialogButton, Focusable, NavEntryPositionPreferences, PanelSectionRow, ProgressBar } from "@decky/ui";
 import { Progress } from "./backend";
 
 export const mb = (bytes: number) => `${(bytes / 1048576).toFixed(0)} MB`;
@@ -49,7 +49,12 @@ export function RowHeader({
 }) {
   return (
     <PanelSectionRow>
-      <Focusable style={{ display: "flex", gap: "6px", margin: "6px 0" }} flow-children="horizontal">
+      {/* without MAINTAIN_X, up and down go to whichever of the two was last focused in each row */}
+      <Focusable
+        style={{ display: "flex", gap: "6px", margin: "6px 0" }}
+        flow-children="row"
+        navEntryPreferPosition={NavEntryPositionPreferences.MAINTAIN_X}
+      >
         <DialogButton style={{ flex: 1, minWidth: 0, padding: "6px 10px", textAlign: "left" }} onClick={onToggle}>
           <div style={{ fontSize: "14px", ...ellipsis }}>{expanded === undefined ? label : `${expanded ? "▾" : "▸"} ${label}`}</div>
           <div style={{ fontSize: "11px", opacity: 0.7, ...ellipsis }}>{status}</div>

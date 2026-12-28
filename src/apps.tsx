@@ -40,6 +40,7 @@ import {
   shortcutSpec,
 } from "./backend";
 import { ProgressRow, RowHeader, isActive, mb } from "./common";
+import { showUpdate } from "./notes";
 import { ensureShortcut, removeShortcut, setShortcutTool, shortcutExists } from "./steam";
 
 // Steam's text field hands extra props to its <input>, but @decky/ui's type leaves placeholder out
@@ -125,7 +126,7 @@ function AppHelpModal({ closeModal }: { closeModal?: () => void }) {
         </HelpSection>
       </DialogBody>
       <DialogFooter>
-        <Focusable style={footerRow} flow-children="horizontal">
+        <Focusable style={footerRow} flow-children="row">
           <DialogButton onClick={closeModal}>Close</DialogButton>
         </Focusable>
       </DialogFooter>
@@ -309,7 +310,7 @@ function AppModal({
         {error && <div style={{ ...note, color: "#ff6b6b" }}>{`⚠ ${error}`}</div>}
       </DialogBody>
       <DialogFooter>
-        <Focusable style={footerRow} flow-children="horizontal">
+        <Focusable style={footerRow} flow-children="row">
           <DialogButton disabled={working || !repo || !pattern} onClick={check}>
             Check pattern
           </DialogButton>
@@ -345,7 +346,7 @@ function FolderModal({
         {error && <div style={{ ...note, color: "#ff6b6b" }}>{`⚠ ${error}`}</div>}
       </DialogBody>
       <DialogFooter>
-        <Focusable style={footerRow} flow-children="horizontal">
+        <Focusable style={footerRow} flow-children="row">
           <DialogButton
             onClick={async () => {
               const result = await setAndroidDir(folder);
@@ -382,7 +383,7 @@ function RemoveModal({
         <div>{`Stops updating ${app.name} here. "Delete files" also deletes ${app.path} and its Steam shortcut.`}</div>
       </DialogBody>
       <DialogFooter>
-        <Focusable style={footerRow} flow-children="horizontal">
+        <Focusable style={footerRow} flow-children="row">
           <DialogButton onClick={() => choose(false)}>Remove</DialogButton>
           <DialogButton onClick={() => choose(true)}>Delete files</DialogButton>
         </Focusable>
@@ -496,7 +497,7 @@ function AppDetailsModal({
         )}
       </DialogBody>
       <DialogFooter>
-        <Focusable style={footerRow} flow-children="horizontal">
+        <Focusable style={footerRow} flow-children="row">
           <DialogButton
             disabled={app.busy}
             onClick={() => showModal(<AppModal app={app} defaultDir={defaultDir} onState={apply} />)}
@@ -561,7 +562,12 @@ function AppRow({
         onCancel={async () => onState(await cancelApp(app.id))}
         action={action}
         actionDisabled={!app.latest || app.busy}
-        onAction={async () => onState(await installApp(app.id))}
+        onAction={async () => {
+          const start = async () => onState(await installApp(app.id));
+          if (app.latest && app.status !== "missing" && app.update_available) {
+            showUpdate(app.key, app.name, app.latest.tag, start);
+          } else await start();
+        }}
       />
       {active && <ProgressRow progress={progress!} installing="Checking and saving the APK" />}
     </>
