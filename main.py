@@ -11,7 +11,7 @@ from pathlib import Path
 import aiohttp
 import decky
 
-from decky_compat import apps, check_cache, lepton_lock, lepton_rename, lepton_wallpaper, release_notes
+from decky_compat import apps, check_cache, lepton_lock, lepton_rename, lepton_screen, lepton_wallpaper, release_notes
 from decky_compat.components import (
     COMPONENTS,
     LEPTON14,
@@ -652,11 +652,19 @@ class Plugin:
                 status != "current" or (latest["tag"], latest["asset"]) != (installed.get("tag"), installed.get("asset"))),
             "allow_prerelease": app["allow_prerelease"],
             "compat_tool": app.get("compat_tool") or apps.default_compat_tool(self._lepton14_installed()),
+            "second_screen": self._second_screen(app),
             "shortcut": app.get("shortcut"),
             "error": self.errors.get(key),
             "busy": key in self.jobs,
             "progress": self.progress.get(key),
         }
+
+    @staticmethod
+    def _second_screen(app):
+        """Whether Lepton 14 gives the app the second screen; None when there is none to give."""
+        if not lepton_screen.available(HOME, lepton14_dir(HOME)):
+            return None
+        return lepton_screen.enabled(HOME, apps.apk_path(app))
 
     @staticmethod
     def _lepton14_installed():
@@ -829,6 +837,12 @@ class Plugin:
             await asyncio.to_thread(self._save_settings)
         return await self.get_apps_state()
 
+    async def set_app_second_screen(self, app_id, value):
+        app = self.settings["apps"].get(app_id)
+        if app:
+            await asyncio.to_thread(lepton_screen.choose, HOME, apps.apk_path(app), bool(value))
+        return await self.get_apps_state()
+
     async def _result(self, error=None):
         return {"error": error, "state": await self.get_apps_state()}
 
@@ -889,6 +903,8 @@ class Plugin:
                 await asyncio.to_thread(apps.remove_apk, app)
             except OSError as exc:
                 return await self._result(f"Could not delete {apps.apk_path(app)}: {exc}")
+        # nothing here could turn it back on once the app is gone
+        await asyncio.to_thread(lepton_screen.choose, HOME, apps.apk_path(app), True)
         del self.settings["apps"][app_id]
         self.settings["notified"].pop(key, None)
         for store in (self.latest, self.errors, self.progress):

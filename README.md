@@ -79,8 +79,14 @@ the release notes, and the links have to be `https`.
 After the first download the app is added to Steam with Lepton 14 (DCL-Armada) as its compatibility tool
 (Armada's own Lepton when Lepton 14 is not installed), which can be changed per app. A Steam shortcut
 that already launches the same APK, such as one made with the Armada Store, is reused and keeps its
-compatibility tool. Removing an app stops updating it; "Delete files" also deletes the APK and its
-shortcut.
+compatibility tool.
+
+On a dual-screen device in game mode, "Second screen" in an app's settings decides whether Lepton 14 gives
+it the bottom screen as a second display. It is on until you turn it off, applies from the app's next start,
+and only appears when the installed tool supports it, from 0.4.0.
+
+Removing an app stops updating it; "Delete files" also deletes the APK and its shortcut. If the second screen
+was off for it, that is forgotten.
 
 ## Build
 

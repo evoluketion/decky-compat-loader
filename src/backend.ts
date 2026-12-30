@@ -119,6 +119,8 @@ export interface AppState {
   update_available: boolean;
   allow_prerelease: boolean;
   compat_tool: string;
+  // whether Lepton 14 gives the app the bottom screen; null without a second screen or a tool that can use it
+  second_screen: boolean | null;
   // Steam app id of the app's shortcut, as last recorded; Steam may have dropped it since
   shortcut: number | null;
   error: string | null;
@@ -179,6 +181,8 @@ export const setAppShortcut = (id: string, appid: number | null) =>
   call<[string, number | null], AppsState>("set_app_shortcut", id, appid);
 export const setAppCompatTool = (id: string, tool: string) =>
   call<[string, string], AppsState>("set_app_compat_tool", id, tool);
+export const setAppSecondScreen = (id: string, value: boolean) =>
+  call<[string, boolean], AppsState>("set_app_second_screen", id, value);
 
 export interface GithubStatus {
   // epoch seconds; checks are paused until then

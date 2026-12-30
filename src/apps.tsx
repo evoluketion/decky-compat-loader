@@ -36,6 +36,7 @@ import {
   setAndroidDir,
   setAppCompatTool,
   setAppPrerelease,
+  setAppSecondScreen,
   setAppShortcut,
   shortcutSpec,
 } from "./backend";
@@ -48,6 +49,9 @@ const Input = TextField as FC<TextFieldProps & { placeholder?: string }>;
 
 const note = { fontSize: "12px", opacity: 0.8, marginTop: "8px", wordBreak: "break-all" } as const;
 const footerRow = { display: "flex", gap: "8px", justifyContent: "flex-end" };
+
+// the only Lepton with a second screen that can be turned off per app
+const LEPTON14_TOOL = "lepton14_dcl";
 
 type Source = "github" | "gitlab" | "gitea";
 
@@ -497,6 +501,15 @@ function AppDetailsModal({
             setShortcutTool(app.shortcut, tool?.steam_name ?? option.data);
           }}
         />
+        {app.compat_tool === LEPTON14_TOOL && app.second_screen !== null && (
+          <ToggleField
+            label="Second screen"
+            description="Gives the app the bottom screen as a second display, from its next start."
+            bottomSeparator="none"
+            checked={app.second_screen}
+            onChange={async (value) => apply(await setAppSecondScreen(app.id, value))}
+          />
+        )}
         {inSteam ? (
           <Field focusable label="Steam" bottomSeparator="none">
             In library
