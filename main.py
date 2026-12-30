@@ -287,6 +287,8 @@ class Plugin:
         return await self.get_state()
 
     async def check_updates(self):
+        # someone who asks wants GitHub's answer now, not the last one; the release notes still use the old ones
+        self.release_cache = {key: (0.0, releases) for key, (_, releases) in self.release_cache.items()}
         await self._check_all()
         return await self.get_state()
 
@@ -501,7 +503,8 @@ class Plugin:
         except Exception as exc:
             decky.logger.warning(f"update check for {key} failed: {exc}")
             self.errors[key] = f"Update check failed: {exc}"
-            return False
+            # a missing repo stays missing, so retrying every minute would only burn the rate limit
+            return isinstance(exc, RepoNotFound)
 
     async def get_github_status(self):
         until = self.rate_limited_until.get(apps.GITHUB, 0.0)
