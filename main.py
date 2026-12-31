@@ -511,8 +511,10 @@ class Plugin:
             self.errors[key] = None if latest else "No matching release found"
             self._save_checks()
             return True
-        except RateLimited:
-            # the last result stays on screen; the panel shows the pause once
+        except RateLimited as exc:
+            # the last result stays on screen; the panel shows GitHub's pause once, but no other host's
+            if apps.split_repo(component.repo)[0] != apps.GITHUB:
+                self.errors[key] = str(exc)
             return False
         except Exception as exc:
             decky.logger.warning(f"update check for {key} failed: {exc}")

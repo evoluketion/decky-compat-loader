@@ -8,8 +8,8 @@ Forgejo sites such as Codeberg.
 
 | Component | Source | Installed to |
 |---|---|---|
-| DroidDeck Proton | [Droid-Deck/DroidDeck-Proton](https://github.com/Droid-Deck/DroidDeck-Proton) `DroidDeck-Proton-*-aarch64.tar.gz` | `~/.steam/steam/compatibilitytools.d/<archive folder>` |
-| DroidDeck Turnip | [Droid-Deck/Drivers](https://github.com/Droid-Deck/Drivers) `DD-Turnip-v*.zip` (the `linux/` folder) | `~/.local/share/armada/turnip/DD.Turnip.v<version>` |
+| DroidDeck Proton | [droiddeck/DroidDeck-Proton](https://gitlab.com/droiddeck/DroidDeck-Proton) `DroidDeck-Proton-*-aarch64.tar.gz` | `~/.steam/steam/compatibilitytools.d/<archive folder>` |
+| DroidDeck Turnip | [droiddeck/Drivers](https://gitlab.com/droiddeck/Drivers) `DD-Turnip-v*.zip` (the `linux/` folder) | `~/.local/share/armada/turnip/DD.Turnip.v<version>` |
 | Lepton 14 (DCL-Armada) | [evoluketion/lepton14-dcl](https://github.com/evoluketion/lepton14-dcl) `lepton14_dcl-*.tar.gz` | `~/.steam/steam/compatibilitytools.d/lepton14_dcl` |
 
 Each component has its own "Allow pre-releases" toggle. Downloads are checked against the

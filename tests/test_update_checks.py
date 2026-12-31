@@ -111,6 +111,11 @@ class UpdateChecks(unittest.TestCase):
         self.plugin.github_answered = True
         raise RuntimeError("status 500")
 
+    def test_only_githubs_limit_is_left_to_the_panel(self):
+        self.check_all(self.main.RateLimited("gitlab.com rate limit reached"))
+        self.assertIn("gitlab.com", self.plugin.errors["proton"])
+        self.assertNotIn("lepton14", self.plugin.errors)
+
     def test_asking_for_a_check_skips_recent_answers(self):
         self.plugin.release_cache = {("a/b", 1): (self.main.time.time(), ["old"])}
         self.plugin._check_all = mock.AsyncMock()
