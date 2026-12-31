@@ -1,6 +1,7 @@
 import struct
 import unittest
 
+from decky_compat import apps
 from decky_compat.components import (
     LEPTON14,
     PROTON,
@@ -24,6 +25,20 @@ def release(tag, assets, prerelease=False, name=None, published="2026-01-01T00:0
         "assets": [{"name": name, "browser_download_url": f"https://example.test/{name}", "size": 1}
                    for name in assets],
     }
+
+
+class GitLabReleaseTest(unittest.TestCase):
+    def test_picks_droiddeck_files_and_checksums(self):
+        for component, tag, name, other in (
+                (PROTON, "DroidDeck-Proton-11-19.12", "DroidDeck-Proton-11-19.12-aarch64.tar.gz",
+                 "DroidDeck-Proton-11-19.12-x86_64.tar.gz"),
+                (TURNIP, "DD-Turnip-v1.9.0", "DD-Turnip-v1.9.0.zip", "DD-Turnip-Emu-v1.9.0.zip")):
+            links = [{"name": n, "direct_asset_url": f"https://gitlab.com/{n}"}
+                     for n in (other, f"{name}.sha256", name)]
+            releases = apps.github_format(component.repo, [{"tag_name": tag, "assets": {"links": links}}])
+            picked = pick_release(component, releases, False)
+            self.assertEqual((picked["asset"], picked["url"]), (name, f"https://gitlab.com/{name}"))
+            self.assertEqual([c["name"] for c in picked["checksums"]], [f"{name}.sha256"])
 
 
 class VersionKeyTest(unittest.TestCase):

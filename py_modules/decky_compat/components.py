@@ -23,7 +23,7 @@ class Component:
 PROTON = Component(
     key="proton",
     label="DroidDeck Proton",
-    repo="Droid-Deck/DroidDeck-Proton",
+    repo="gitlab:gitlab.com/droiddeck/DroidDeck-Proton",
     # the repo also publishes DroidDeck-Bionic builds, which are a different tool
     asset=re.compile(r"^DroidDeck-Proton-.+-aarch64\.tar\.gz$"),
     tag_prefix=re.compile(r"^DroidDeck-Proton[- ]"),
@@ -31,7 +31,7 @@ PROTON = Component(
 TURNIP = Component(
     key="turnip",
     label="DroidDeck Turnip",
-    repo="Droid-Deck/Drivers",
+    repo="gitlab:gitlab.com/droiddeck/Drivers",
     asset=re.compile(r"^DD-Turnip-v.+\.zip$"),
     tag_prefix=re.compile(r"^DD-Turnip-v"),
 )
