@@ -42,6 +42,7 @@ CHECKS_FILE = Path(decky.DECKY_PLUGIN_RUNTIME_DIR) / "checks.json"
 HEADERS = {"User-Agent": "decky-compat-loader"}
 CHUNK = 1 << 20
 CHECK_INTERVAL = 6 * 60 * 60
+RETRY_INTERVAL = 60 * 60
 TICK = 60
 RELEASE_CACHE_SECONDS = 120
 COMPONENT_RELEASES = 30
@@ -93,6 +94,8 @@ class Plugin:
         self.cancel = set()
         self.ssl = _ssl_context()
         self.last_check = 0.0
+        # whether GitHub answered any request of the current check, each of which counts towards its limit
+        self.github_answered = False
         # host -> epoch seconds; no release check is sent to that host before then
         self.rate_limited_until = {}
         # (repo, per_page) -> (fetched at, releases); pattern and pre-release filtering happen after, so changing
@@ -296,16 +299,25 @@ class Plugin:
         return [APP_PREFIX + app_id for app_id in self.settings["apps"]]
 
     async def _check_all(self):
+        """Check everything. False makes the background loop check again next tick."""
+        self.github_answered = False
         results = await asyncio.gather(
             self._check_self(), *(self._check(key) for key in [*COMPONENTS, *self._app_keys()]))
         if all(results):
             self.last_check = time.time()
             self._save_checks()
-        return all(results)
+            return True
+        if not self.github_answered or time.time() < self.rate_limited_until.get(apps.GITHUB, 0.0):
+            # no network, or paused until the limit resets: trying again costs GitHub's limit nothing
+            return False
+        # one repo keeps failing: checking them all every minute would use up the limit
+        self.last_check = max(self.last_check, time.time() - CHECK_INTERVAL + RETRY_INTERVAL)
+        self._save_checks()
+        return True
 
     async def _background(self):
         # time.time() rather than asyncio's monotonic clock so time spent asleep counts.
-        # last_check only moves on success, so a failed check (e.g. no Wi-Fi) retries next tick
+        # last_check stays put with no network, so that retries next tick; see _check_all
         while True:
             try:
                 if time.time() - self.last_check >= CHECK_INTERVAL and await self._check_all():
@@ -417,6 +429,8 @@ class Plugin:
         timeout = aiohttp.ClientTimeout(total=20)
         async with aiohttp.ClientSession(headers=HEADERS, timeout=timeout) as session:
             async with session.get(url, headers=headers, ssl=self.ssl) as resp:
+                if host == apps.GITHUB:
+                    self.github_answered = True
                 # 403 with nothing left is the hourly limit; Retry-After marks GitHub's secondary limit
                 if resp.status in (403, 429) and (
                         resp.headers.get("X-RateLimit-Remaining") == "0" or "Retry-After" in resp.headers):

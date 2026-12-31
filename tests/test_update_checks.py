@@ -32,6 +32,7 @@ class UpdateChecks(unittest.TestCase):
         self.plugin.settings = {"apps": {}, "allow_prerelease": {key: False for key in self.main.COMPONENTS}}
         self.plugin.latest, self.plugin.errors, self.plugin.release_cache = {}, {}, {}
         self.plugin.last_check = 0.0
+        self.plugin.github_answered, self.plugin.rate_limited_until, self.plugin.ssl = False, {}, None
         self.plugin._save_checks = lambda: None
         self.plugin._check_self = mock.AsyncMock(return_value=True)
 
@@ -48,6 +49,67 @@ class UpdateChecks(unittest.TestCase):
         self.assertFalse(self.check_all(RuntimeError("no network")))
         self.assertFalse(self.check_all(self.main.RateLimited("limit reached")))
         self.assertEqual(self.plugin.last_check, 0.0)
+
+    def requests_in_six_hours(self, answer):
+        """Requests sent by the background loop's checks, one tick a minute, when answer(url) replies."""
+        sent, now = [], [1_000_000.0]
+
+        def get(url, **_):
+            sent.append(url)
+            response = mock.MagicMock()
+            response.__aenter__ = mock.AsyncMock(side_effect=lambda: answer(url, now[0]))
+            response.__aexit__ = mock.AsyncMock(return_value=False)
+            return response
+
+        session = mock.MagicMock()
+        session.__aenter__ = mock.AsyncMock(return_value=mock.Mock(get=get))
+        session.__aexit__ = mock.AsyncMock(return_value=False)
+        self.main.aiohttp.ClientSession = mock.Mock(return_value=session)
+
+        async def ticks():
+            for _ in range(6 * 60):
+                if now[0] - self.plugin.last_check >= self.main.CHECK_INTERVAL:
+                    await self.plugin._check_all()
+                now[0] += self.main.TICK
+
+        with mock.patch.object(self.main.time, "time", lambda: now[0]):
+            asyncio.run(ticks())
+        return sent
+
+    @staticmethod
+    def reply(status=200, headers=None):
+        response = mock.Mock(status=status, headers=headers or {}, json=mock.AsyncMock(return_value=[]))
+        if status >= 400:
+            response.raise_for_status.side_effect = RuntimeError(f"status {status}")
+        return response
+
+    def test_a_repo_that_keeps_failing_is_checked_hourly(self):
+        sent = self.requests_in_six_hours(lambda url, _: self.reply(500 if "Proton" in url else 200))
+        self.assertEqual(len(sent), 6 * len(self.main.COMPONENTS))
+
+    def test_no_network_retries_every_tick(self):
+        def answer(*_):
+            raise OSError("no network")
+        self.assertEqual(len(self.requests_in_six_hours(answer)), 6 * 60 * len(self.main.COMPONENTS))
+        self.assertEqual(self.plugin.last_check, 0.0)
+
+    def test_checks_resume_when_the_limit_resets(self):
+        reset = 1_000_000 + 1800
+        limited = {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": str(reset)}
+        sent = self.requests_in_six_hours(
+            lambda _, now: self.reply(403, limited) if now < reset else self.reply())
+        self.assertLessEqual(len(sent), 2 * len(self.main.COMPONENTS))
+        self.assertEqual(self.plugin.last_check, reset)
+
+    def test_a_failure_does_not_bring_the_next_check_forward(self):
+        self.plugin.last_check = recent = self.main.time.time() - 60
+        self.plugin._fetch_releases = mock.AsyncMock(side_effect=self.answered_then_failed)
+        asyncio.run(self.plugin._check_all())
+        self.assertEqual(self.plugin.last_check, recent)
+
+    def answered_then_failed(self, *_, **__):
+        self.plugin.github_answered = True
+        raise RuntimeError("status 500")
 
     def test_asking_for_a_check_skips_recent_answers(self):
         self.plugin.release_cache = {("a/b", 1): (self.main.time.time(), ["old"])}
