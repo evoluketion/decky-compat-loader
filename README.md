@@ -55,9 +55,9 @@ It skips components that aren't installed, APKs that were replaced by hand, and 
 installed tool needs Steam to restart, the plugin asks once, after every download has finished.
 
 The plugin checks its own releases the same way. When a newer
-`decky-compat-loader-v<version>.zip` is out, a notification appears and the panel shows an update
-button. **Update** in its window hands the zip to Decky's installer. Decky asks you to confirm, checks the zip against
-GitHub's SHA-256, replaces the plugin and reloads it. Settings and the app list are kept. The dev
+`decky-compat-loader-v<version>.zip` is out, a notification appears and the panel shows a row for it.
+**Update** there hands the zip to Decky's installer, and pressing the name shows the release notes. Decky asks
+you to confirm, checks the zip against GitHub's SHA-256, replaces the plugin and reloads it. Settings and the app list are kept. The dev
 build has no `repository` in its `package.json`, so it never offers to update itself.
 
 ## Android apps

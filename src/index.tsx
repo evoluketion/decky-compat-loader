@@ -252,16 +252,18 @@ function SelfUpdateRow({ state }: { state: SelfState }) {
     }
   };
   return (
-    <PanelSectionRow>
-      <ButtonItem
-        layout="below"
-        disabled={starting}
-        description={`Installed v${state.current}. Shows what changed first.`}
-        onClick={() => showUpdate("plugin", manifest.name, `v${latest.version}`, update)}
-      >
-        {`Update ${manifest.name} to v${latest.version} ●`}
-      </ButtonItem>
-    </PanelSectionRow>
+    <RowHeader
+      label={manifest.name}
+      status={`v${state.current} → v${latest.version} · notes`}
+      onToggle={() => showUpdate("plugin", manifest.name, `v${latest.version}`, update)}
+      progress={null}
+      active={false}
+      onCancel={() => {}}
+      action="Update ●"
+      actionDisabled={starting}
+      // Decky asks to confirm, so the notes only open from the name
+      onAction={update}
+    />
   );
 }
 
