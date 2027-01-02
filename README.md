@@ -59,6 +59,8 @@ The plugin checks its own releases the same way. When a newer
 **Update** there hands the zip to Decky's installer, and pressing the name shows the release notes. Decky asks
 you to confirm, checks the zip against GitHub's SHA-256, replaces the plugin and reloads it. Settings and the app list are kept. The dev
 build has no `repository` in its `package.json`, so it never offers to update itself.
+The cog beside the plugin's name opens its settings, where "Allow pre-releases" also offers experimental versions
+of it.
 
 ## Android apps
 
@@ -108,7 +110,16 @@ Install the zip from Decky's Developer settings ("Install plugin from ZIP"), or 
     npm run typecheck
     PYTHONPATH=py_modules python3 -m unittest discover -s tests
 
-CI runs both on pull requests and on pushes to `main`.
+CI runs both on pull requests and on pushes to `main` and `experimental`.
+
+## Experimental versions
+
+These come from the `experimental` branch, without merging it: publish a pre-release tagged `v<next
+version>-experimental.<number>` with that branch as its target, and CI attaches the zip. CI refuses such a tag
+on a normal release. To be offered them, turn on "Allow pre-releases" in the plugin's settings, or install the
+zip with "Install plugin from ZIP" in Decky's Developer settings, which releases up to 0.9.5 need. It keeps
+the settings, and the switch then starts on. An experimental version also offers the next release once that is
+out. Turn on "Allow pre-releases" for Lepton 14 (DCL-Armada) to get experimental versions of that too.
 
 ## Development build
 
