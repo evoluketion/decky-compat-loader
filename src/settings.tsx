@@ -52,9 +52,21 @@ export function TitleView() {
   return (
     <Focusable
       className={staticClasses.Title}
-      style={{ display: "flex", alignItems: "center", width: "100%", padding: 0, boxShadow: "none" }}
+      // shares Decky's title bar with its back button, so it must not claim the whole width
+      style={{ display: "flex", alignItems: "center", flex: 1, minWidth: 0, gap: "4px", padding: 0, boxShadow: "none" }}
     >
-      <div style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{manifest.name}</div>
+      <div
+        style={{
+          flex: 1,
+          minWidth: 0,
+          fontSize: "15px",
+          overflow: "hidden",
+          textOverflow: "ellipsis",
+          whiteSpace: "nowrap",
+        }}
+      >
+        {manifest.name}
+      </div>
       <DialogButton
         aria-label="Settings"
         style={{
@@ -62,7 +74,7 @@ export function TitleView() {
           alignItems: "center",
           justifyContent: "center",
           flexShrink: 0,
-          width: "40px",
+          width: "28px",
           minWidth: 0,
           height: "28px",
           padding: 0,
