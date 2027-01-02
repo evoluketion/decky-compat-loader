@@ -123,6 +123,23 @@ class UpdateChecks(unittest.TestCase):
         asyncio.run(self.plugin.check_updates())
         self.assertEqual(self.plugin.release_cache, {("a/b", 1): (0.0, ["old"])})
 
+    def test_adding_an_app_can_allow_prereleases(self):
+        folder = self.main.HOME
+        self.plugin.settings["android_dir"] = str(folder)
+        self.plugin._save_settings = lambda: None
+        self.plugin.get_apps_state = mock.AsyncMock(return_value={})
+        self.plugin._fetch_releases = mock.AsyncMock(return_value=[
+            {"tag_name": "v1", "prerelease": True, "published_at": "2027-01-01T00:00:00Z",
+             "assets": [{"name": "App-1.apk", "browser_download_url": "https://x.test/App-1.apk"}]}])
+        for name, allowed in (("Stable", False), ("Beta", True)):
+            result = asyncio.run(self.plugin.add_app("a/b", "App-*.apk", name, "", "github", allowed))
+            self.assertIsNone(result["error"])
+        found = {app["name"]: (app["allow_prerelease"], self.plugin.latest[self.main.APP_PREFIX + app_id])
+                 for app_id, app in self.plugin.settings["apps"].items()}
+        self.assertEqual(found["Stable"], (False, None))
+        self.assertTrue(found["Beta"][0])
+        self.assertEqual(found["Beta"][1]["tag"], "v1")
+
 
 if __name__ == "__main__":
     unittest.main()

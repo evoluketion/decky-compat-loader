@@ -874,14 +874,14 @@ class Plugin:
         except Exception as exc:
             return {"error": str(exc), "release": None}
 
-    async def add_app(self, repo, pattern, name, folder, source=None):
+    async def add_app(self, repo, pattern, name, folder, source=None, allow_prerelease=False):
         try:
             app = {
                 "repo": apps.parse_repo(repo, source),
                 "pattern": apps.parse_pattern(pattern),
                 "name": apps.parse_name(name),
                 "dir": apps.parse_dir(folder, HOME) if (folder or "").strip() else self.settings["android_dir"],
-                "allow_prerelease": False,
+                "allow_prerelease": bool(allow_prerelease),
                 "compat_tool": None,
                 "installed": None,
                 "shortcut": None,

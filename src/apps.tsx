@@ -141,7 +141,7 @@ function AppHelpModal({ closeModal }: { closeModal?: () => void }) {
         </HelpSection>
         <HelpSection label="Updates">
           {[
-            "The newest release by publish date counts as the latest. Pre-releases are skipped unless you turn them on in the app's settings.",
+            "The newest release by publish date counts as the latest. Pre-releases are skipped unless you allow them, here or later in the app's settings.",
             "GitLab doesn't mark pre-releases, so there a tag with a word such as alpha, beta or rc counts as one.",
             "GitHub downloads are checked against GitHub's SHA-256. GitLab, Gitea and Forgejo don't publish one, so their downloads are only checked to be a valid APK.",
           ]}
@@ -227,6 +227,7 @@ function AppModal({
   const [source, setSource] = useState<Source>(app ? sourceOf(app.repo) : "github");
   const [repo, setRepo] = useState(app ? (sourceOf(app.repo) === "github" ? app.repo : `https://${repoText(app.repo)}`) : "");
   const [pattern, setPattern] = useState(app?.pattern ?? "");
+  const [prerelease, setPrerelease] = useState(app?.allow_prerelease ?? false);
   const [name, setName] = useState("");
   const [folder, setFolder] = useState(defaultDir);
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -260,7 +261,7 @@ function AppModal({
     run(async () => {
       setError(null);
       if (wrongSource()) return;
-      setPreview(await previewApp(repo, pattern, app?.allow_prerelease ?? false, source));
+      setPreview(await previewApp(repo, pattern, prerelease, source));
     });
 
   const save = () =>
@@ -268,7 +269,7 @@ function AppModal({
       if (wrongSource()) return;
       const result: AppsResult = app
         ? await editApp(app.id, repo, pattern, source)
-        : await addApp(repo, pattern, name, folder, source);
+        : await addApp(repo, pattern, name, folder, source, prerelease);
       onState(result.state);
       if (result.error) setError(result.error);
       else closeModal?.();
@@ -317,6 +318,18 @@ function AppModal({
         />
         {!app && (
           <>
+            <ToggleField
+              label="Allow pre-releases"
+              description="Needed when the repository only publishes pre-releases."
+              bottomSeparator="none"
+              highlightOnFocus={false}
+              checked={prerelease}
+              onChange={(value) => {
+                setPrerelease(value);
+                // the last check was made with the other setting
+                setPreview(null);
+              }}
+            />
             <Input
               label="Name"
               description="Used for the folder, the file and the Steam shortcut. It can't be changed later."
