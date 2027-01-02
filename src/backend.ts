@@ -246,10 +246,12 @@ export interface SelfState {
   current: string | null;
   latest: SelfRelease | null;
   update_available: boolean;
+  allow_prerelease: boolean;
   error: string | null;
 }
 
 export const getSelfState = () => call<[], SelfState>("get_self_state");
+export const setSelfPrerelease = (value: boolean) => call<[boolean], SelfState>("set_self_prerelease", value);
 export const checkSelfUpdate = () => call<[], SelfState>("check_self_update");
 
 // Decky Loader's own websocket router; its store installs plugins through it too

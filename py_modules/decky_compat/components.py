@@ -186,9 +186,9 @@ def repo_from_url(url):
     return match.group(1) if match else None
 
 
-def pick_self_release(releases, package_name, experimental=False):
-    """The newest release carrying this plugin's <package name>-v<version>.zip. Experimental ones are only for a
-    plugin that is one itself, and never count as stable, however they are marked."""
+def pick_self_release(releases, package_name, allow_prerelease=False):
+    """The newest release carrying this plugin's <package name>-v<version>.zip. An experimental one counts as
+    a pre-release even if it isn't marked as one."""
     pattern = re.compile(
         rf"^{re.escape(package_name)}-v(\d+\.\d+\.\d+(?:{re.escape(EXPERIMENTAL)}\d+)?)\.zip$")
     best = None
@@ -199,8 +199,7 @@ def pick_self_release(releases, package_name, experimental=False):
             match = pattern.match(asset.get("name", ""))
             if not match:
                 continue
-            if (release.get("prerelease") or EXPERIMENTAL in match.group(1)) and not (
-                    experimental and EXPERIMENTAL in match.group(1)):
+            if (release.get("prerelease") or EXPERIMENTAL in match.group(1)) and not allow_prerelease:
                 continue
             digest = asset.get("digest") or ""
             candidate = {

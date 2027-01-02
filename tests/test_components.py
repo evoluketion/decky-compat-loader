@@ -149,7 +149,7 @@ class PickSelfReleaseTest(unittest.TestCase):
         picked = pick_self_release(self.releases, "decky-compat-loader")
         self.assertEqual(picked["version"], "1.2.0")
 
-    def test_experimental_only_for_an_experimental_plugin(self):
+    def test_experimental_only_where_pre_releases_are_allowed(self):
         name = "decky-compat-loader"
         # the second one was published without marking it as a pre-release
         for number, marked in ((1, True), (2, False)):
