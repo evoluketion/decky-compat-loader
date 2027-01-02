@@ -157,6 +157,15 @@ class UpdateChecks(unittest.TestCase):
         self.assertEqual(self.plugin.progress[key], connecting)
         self.main.decky.emit.assert_awaited_once_with("dd_progress", key, connecting)
 
+    def test_update_all_starts_each_known_key_once(self):
+        self.plugin.settings["apps"] = {"aa": {}}
+        app = self.main.APP_PREFIX + "aa"
+        self.plugin.latest.update({"proton": {"tag": "v1"}, app: {"tag": "v2"}})
+        self.plugin.jobs, self.plugin.progress, self.plugin.cancel = {}, {}, set()
+        self.plugin._install, self.plugin.get_state = mock.AsyncMock(), mock.AsyncMock()
+        asyncio.run(self.plugin.install_all(["proton", app, "app:gone", "proton"]))
+        self.assertEqual(list(self.plugin.jobs), ["proton", app])
+
 
 if __name__ == "__main__":
     unittest.main()

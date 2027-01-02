@@ -32,12 +32,14 @@ import {
   getGithubStatus,
   getState,
   install,
+  installAll,
   installSelfUpdate,
   removeOldVersions,
   setAllowPrerelease,
   setLeptonWallpaper,
 } from "./backend";
 import { ProgressRow, RowHeader, indent, isActive, mb } from "./common";
+import { restartQueue } from "./restart";
 import { showUpdate } from "./notes";
 import { downloadStage, downloadTestedLepton, onDownloadStage, renameLeptonTool } from "./lepton";
 
@@ -199,6 +201,42 @@ function ComponentRow({
   );
 }
 
+/** Starts every update at once. The plugin's own is left out, since installing it stops the other downloads. */
+function UpdateAllRow({
+  state,
+  apps,
+  progress,
+  onUpdate,
+}: {
+  state: State;
+  apps: AppsState | null;
+  progress: Record<string, Progress>;
+  onUpdate: (keys: string[]) => void;
+}) {
+  const updates = [
+    // not the components that were never installed
+    ...ORDER.map((key) => state[key]).filter((c) => c.current && c.update_available && !c.latest_installed),
+    // not an APK that isn't the one this plugin downloaded, which updating would replace
+    ...(apps?.apps ?? [])
+      .filter((a) => a.status === "current" && a.update_available)
+      .map((a) => ({ key: a.key, label: a.name, busy: a.busy })),
+  ];
+  if (updates.length === 0) return null;
+  const waiting = updates.filter((u) => !u.busy && !isActive(progress[u.key] ?? null));
+  return (
+    <PanelSectionRow>
+      <ButtonItem
+        layout="below"
+        disabled={waiting.length === 0}
+        description={(waiting.length ? waiting : updates).map((u) => u.label).join(", ")}
+        onClick={() => onUpdate(waiting.map((u) => u.key))}
+      >
+        {waiting.length ? `Update all (${waiting.length})` : "Updating…"}
+      </ButtonItem>
+    </PanelSectionRow>
+  );
+}
+
 function SelfUpdateRow({ state }: { state: SelfState }) {
   const [starting, setStarting] = useState(false);
   const { latest } = state;
@@ -333,6 +371,15 @@ function Content() {
             {checking ? "Checking…" : "Check for updates"}
           </ButtonItem>
         </PanelSectionRow>
+        <UpdateAllRow
+          state={state}
+          apps={apps}
+          progress={progress}
+          onUpdate={async (keys) => {
+            applyState(await installAll(keys));
+            applyApps(await getAppsState());
+          }}
+        />
         {selfState && <SelfUpdateRow state={selfState} />}
       </PanelSection>
       <PanelSection>
@@ -446,15 +493,32 @@ function WallpaperRow({ wallpaper, onState }: { wallpaper: WallpaperState; onSta
   );
 }
 
+function promptInstalledRestart(keys: ComponentKey[]) {
+  if (keys.length === 1) {
+    promptSteamRestart(`${LABELS[keys[0]]} installed`, RESTART_HINT[keys[0]]!);
+  } else {
+    promptSteamRestart(
+      `${keys.map((key) => LABELS[key]).join(" and ")} installed`,
+      "Steam needs to restart before they show up in the compatibility tool list.",
+    );
+  }
+}
+
 export default definePlugin(() => {
+  const restarts = restartQueue(
+    (key): key is ComponentKey => key in RESTART_HINT,
+    () => downloadStage() !== null,
+    promptInstalledRestart,
+  );
+  // the tested Lepton 14 build downloads through Steam, so it holds the restart back too
+  const stopDownloadStage = onDownloadStage(restarts.flush);
+
   // toasts and prompts live here so they still fire when the panel is closed mid-install
   const onProgress = addEventListener<[string, Progress]>("dd_progress", (key, p) => {
+    restarts.progress(key, p.stage);
     if (!(key in LABELS)) return;
     const label = LABELS[key as ComponentKey];
-    const hint = RESTART_HINT[key as ComponentKey];
-    if (p.stage === "done" && hint) {
-      promptSteamRestart(`${label} installed`, hint);
-    } else if (p.stage === "done") {
+    if (p.stage === "done" && !(key in RESTART_HINT)) {
       toaster.toast({
         title: `${label} installed`,
         body: "Pick it under Drivers in Armada Control's Compatibility tab",
@@ -518,6 +582,7 @@ export default definePlugin(() => {
       </svg>
     ),
     onDismount() {
+      stopDownloadStage();
       removeEventListener("dd_progress", onProgress);
       removeEventListener("dd_update_available", onUpdate);
       removeEventListener("dd_self_update_available", onSelfUpdate);

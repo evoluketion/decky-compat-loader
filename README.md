@@ -50,6 +50,10 @@ Android apps by publish date. Pre-releases are only listed where they are allowe
 loaded, or the installed version isn't among the repo's releases, the window says so and the update still
 works. Very long notes are shortened. Installing or reinstalling starts straight away.
 
+"Update all", under "Check for updates", starts every available update at once without showing the notes.
+It skips components that aren't installed, APKs that were replaced by hand, and the plugin itself. When an
+installed tool needs Steam to restart, the plugin asks once, after every download has finished.
+
 The plugin checks its own releases the same way. When a newer
 `decky-compat-loader-v<version>.zip` is out, a notification appears and the panel shows an update
 button. **Update** in its window hands the zip to Decky's installer. Decky asks you to confirm, checks the zip against

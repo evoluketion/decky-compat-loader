@@ -530,6 +530,13 @@ class Plugin:
         await self._start_install(key)
         return await self.get_state()
 
+    async def install_all(self, keys):
+        known = {*COMPONENTS, *self._app_keys()}
+        for key in keys:
+            if key in known:
+                await self._start_install(key)
+        return await self.get_state()
+
     async def _start_install(self, key):
         if key in self.jobs:
             return
