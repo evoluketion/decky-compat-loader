@@ -123,6 +123,8 @@ export interface AppState {
   compat_tool: string;
   // whether Lepton 14 gives the app the bottom screen; null without a second screen or a tool that can use it
   second_screen: boolean | null;
+  // id of the Vulkan driver Lepton 14 gives the app, "" for the system's
+  driver: string;
   // Steam app id of the app's shortcut, as last recorded; Steam may have dropped it since
   shortcut: number | null;
   error: string | null;
@@ -138,9 +140,16 @@ export interface CompatTool {
   available: boolean;
 }
 
+export interface VulkanDriver {
+  id: string;
+  name: string;
+}
+
 export interface AppsState {
   default_dir: string;
   apps: AppState[];
+  // the Vulkan drivers the installed Lepton 14 tool was tested with
+  drivers: VulkanDriver[];
   compat_tools: CompatTool[];
 }
 
@@ -189,6 +198,8 @@ export const setAppCompatTool = (id: string, tool: string) =>
 export const setAppSecondScreen = (id: string, value: boolean) =>
   call<[string, boolean], AppsState>("set_app_second_screen", id, value);
 
+export const setAppDriver = (id: string, driver: string) =>
+  call<[string, string], AppsResult>("set_app_driver", id, driver);
 export interface GithubStatus {
   // epoch seconds; checks are paused until then
   rate_limited_until: number | null;

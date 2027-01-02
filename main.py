@@ -1,5 +1,6 @@
 import asyncio
 import hashlib
+import io
 import json
 import os
 import secrets
@@ -11,9 +12,19 @@ from pathlib import Path
 import aiohttp
 import decky
 
-from decky_compat import apps, check_cache, lepton_lock, lepton_rename, lepton_screen, lepton_wallpaper, release_notes
+from decky_compat import (
+    apps,
+    check_cache,
+    lepton_drivers,
+    lepton_lock,
+    lepton_rename,
+    lepton_screen,
+    lepton_wallpaper,
+    release_notes,
+)
 from decky_compat.components import (
     COMPONENTS,
+    EXPERIMENTAL,
     LEPTON14,
     LEPTON14_BASE_APPID,
     LEPTON14_FOLDER,
@@ -109,6 +120,7 @@ class Plugin:
         self.self_error = None
         self.lepton_busy = False
         self.lepton_error = None
+        self.driver_lock = asyncio.Lock()
         # a restart within CHECK_INTERVAL of the last check shows its results instead of checking again
         cache = check_cache.load(CHECKS_FILE, self.version, {*COMPONENTS, *self._app_keys()}, time.time())
         self.latest.update(cache["latest"])
@@ -321,6 +333,7 @@ class Plugin:
         while True:
             try:
                 if time.time() - self.last_check >= CHECK_INTERVAL and await self._check_all():
+                    await self._update_drivers()
                     await self._notify_self_update()
                     await self._notify_updates()
                     await self._notify_app_updates()
@@ -366,6 +379,9 @@ class Plugin:
             "error": self.self_error,
         }
 
+    def _experimental(self):
+        return EXPERIMENTAL in (self.version or "")
+
     async def get_self_state(self):
         return self._self_state()
 
@@ -377,7 +393,8 @@ class Plugin:
         if not self._self_state()["enabled"]:
             return True
         try:
-            self.self_latest = pick_self_release(await self._fetch_releases(self.self_repo), self.package_name)
+            self.self_latest = pick_self_release(
+                await self._fetch_releases(self.self_repo), self.package_name, self._experimental())
             self.self_error = None
             self._save_checks()
             return True
@@ -460,7 +477,7 @@ class Plugin:
         if key == SELF_KEY:
             latest = self.self_latest
             return latest and (self.self_repo, COMPONENT_RELEASES, self.version, latest, lambda releases: (
-                release_notes.versioned(releases, release_notes.SELF_TAG, self.version, latest["tag"])))
+                release_notes.versioned(releases, release_notes.SELF_TAG, self.version, latest["tag"], self._experimental())))
         latest = self.latest.get(key)
         if not latest:
             return None
@@ -603,6 +620,7 @@ class Plugin:
             decky.logger.info(f"installed {release['tag']} to {dest}")
             if component is LEPTON14:
                 await self._keep_lepton()
+                await self._update_drivers()
             outcome = "done"
             await self._report(key, "done")
         except Cancelled:
@@ -681,6 +699,7 @@ class Plugin:
             "allow_prerelease": app["allow_prerelease"],
             "compat_tool": app.get("compat_tool") or apps.default_compat_tool(self._lepton14_installed()),
             "second_screen": self._second_screen(app),
+            "driver": self._driver(app),
             "shortcut": app.get("shortcut"),
             "error": self.errors.get(key),
             "busy": key in self.jobs,
@@ -759,6 +778,8 @@ class Plugin:
         return {
             "default_dir": self.settings["android_dir"],
             "apps": [self._app_state(app_id) for app_id in ids],
+            "drivers": [{"id": driver["id"], "name": f"{driver['name']} {driver['version']}"}
+                        for driver in lepton_drivers.tested(lepton14_dir(HOME))],
             "compat_tools": apps.compat_tools(self._lepton14_installed(), self._lepton14_steam_name()),
         }
 
@@ -871,6 +892,58 @@ class Plugin:
             await asyncio.to_thread(lepton_screen.choose, HOME, apps.apk_path(app), bool(value))
         return await self.get_apps_state()
 
+    @staticmethod
+    def _driver(app):
+        """The id of the app's driver if the installed tool can use it, otherwise ""."""
+        picked = lepton_drivers.current(HOME, apps.apk_path(app))
+        return picked if any(d["id"] == picked for d in lepton_drivers.tested(lepton14_dir(HOME))) else ""
+
+    async def set_app_driver(self, app_id, driver_id):
+        """Gives the app a driver, downloaded first if it isn't there yet; "" gives it the system's."""
+        app = self.settings["apps"].get(app_id)
+        if not app:
+            return await self._result()
+        try:
+            if driver_id:
+                driver = next(
+                    (d for d in lepton_drivers.tested(lepton14_dir(HOME)) if d["id"] == driver_id), None)
+                if not driver:
+                    raise ValueError("The installed Lepton 14 doesn't support this driver")
+                await self._get_driver(driver)
+            await asyncio.to_thread(lepton_drivers.choose, HOME, apps.apk_path(app), driver_id)
+        except Exception as exc:
+            decky.logger.warning(f"setting the driver of {app['name']} failed: {exc}")
+            return await self._result(str(exc) or type(exc).__name__)
+        return await self._result()
+
+    async def _get_driver(self, driver):
+        """Downloads a driver from its author's release, unless this version is there already."""
+        async with self.driver_lock:
+            if await asyncio.to_thread(lepton_drivers.is_installed, HOME, driver):
+                return
+            name = f"{driver['name']} {driver['version']}"
+            timeout = aiohttp.ClientTimeout(total=300, sock_connect=30, sock_read=60)
+            async with aiohttp.ClientSession(headers=HEADERS, timeout=timeout) as session:
+                async with session.get(driver["url"], ssl=self.ssl) as resp:
+                    if resp.status == 404:
+                        raise RuntimeError(f"{name} is no longer available from its author")
+                    resp.raise_for_status()
+                    archive = await resp.read()
+            if hashlib.sha256(archive).hexdigest() != driver["sha256"]:
+                raise RuntimeError(f"The download of {name} isn't the file this was tested with")
+            await asyncio.to_thread(lepton_drivers.install, HOME, driver, io.BytesIO(archive))
+            decky.logger.info(f"installed the driver {name}")
+
+    async def _update_drivers(self):
+        """Brings the drivers apps use to the version the installed tool was tested with. Until that works, they
+        keep the one they have."""
+        for driver in await asyncio.to_thread(
+                lambda: lepton_drivers.outdated(HOME, lepton_drivers.tested(lepton14_dir(HOME)))):
+            try:
+                await self._get_driver(driver)
+            except Exception as exc:
+                decky.logger.warning(f"updating the driver {driver['name']} failed: {exc}")
+
     async def _result(self, error=None):
         return {"error": error, "state": await self.get_apps_state()}
 
@@ -933,6 +1006,10 @@ class Plugin:
                 return await self._result(f"Could not delete {apps.apk_path(app)}: {exc}")
         # nothing here could turn it back on once the app is gone
         await asyncio.to_thread(lepton_screen.choose, HOME, apps.apk_path(app), True)
+        try:
+            await asyncio.to_thread(lepton_drivers.choose, HOME, apps.apk_path(app), "")
+        except (OSError, ValueError) as exc:
+            decky.logger.warning(f"forgetting the driver of {app['name']} failed: {exc}")
         del self.settings["apps"][app_id]
         self.settings["notified"].pop(key, None)
         for store in (self.latest, self.errors, self.progress):

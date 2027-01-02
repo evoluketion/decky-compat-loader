@@ -92,6 +92,15 @@ On a dual-screen device in game mode, "Second screen" in an app's settings decid
 it the bottom screen as a second display. It is on until you turn it off, applies from the app's next start,
 and only appears when the installed tool supports it, from 0.4.0.
 
+"Graphics driver" in an app's settings is experimental. It runs the app on a Vulkan driver of its own instead of
+Lepton's, from its next start. For now that is [TurnipZ](https://github.com/AlexSanz0902/turnip-sd865-z) by
+AlexSanz0902, which is made for emulators and can be faster or slower depending on the game. It is downloaded from
+its author's release the first time an app is given it, and checked. Only the version that the installed Lepton 14
+(DCL-Armada) was tested with is offered, so a newer one comes with an update of that. One setting in the downloaded
+copy is changed, without which it is slow here; lepton14-dcl's `scripts/update-turnipz.py` explains it. In an emulator,
+pick the system driver, since this also replaces a driver picked inside the app. After a change it may have to prepare
+its shaders again, which can take minutes per game. OpenGL keeps Lepton's driver.
+
 Removing an app stops updating it; "Delete files" also deletes the APK and its shortcut. If the second screen
 was off for it, that is forgotten.
 
@@ -108,7 +117,16 @@ Install the zip from Decky's Developer settings ("Install plugin from ZIP"), or 
     npm run typecheck
     PYTHONPATH=py_modules python3 -m unittest discover -s tests
 
-CI runs both on pull requests and on pushes to `main`.
+CI runs both on pull requests and on pushes to `main` and `experimental`.
+
+## Experimental versions
+
+These come from the `experimental` branch, without merging it: publish a pre-release tagged
+`v<next version>-experimental.<number>` with that branch as its target, and CI attaches the zip. CI refuses such a tag
+on a normal release. Install it once with "Install plugin from ZIP" in Decky's Developer settings. It replaces the
+released plugin and keeps its settings. From then on it offers newer experimental versions, and the next release once
+that is out. The released plugin never offers an experimental version. Turn on "Allow pre-releases" for Lepton 14
+(DCL-Armada) to get experimental versions of that too.
 
 ## Development build
 

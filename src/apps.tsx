@@ -25,6 +25,7 @@ import {
   Preview,
   Progress,
   ShortcutSpec,
+  VulkanDriver,
   addApp,
   browseStart,
   cancelApp,
@@ -35,6 +36,7 @@ import {
   removeApp,
   setAndroidDir,
   setAppCompatTool,
+  setAppDriver,
   setAppPrerelease,
   setAppSecondScreen,
   setAppShortcut,
@@ -429,6 +431,54 @@ function RemoveModal({
   );
 }
 
+/** Picks the app's Vulkan driver, which is downloaded the first time. Shown while the app uses Lepton 14. */
+function DriverField({
+  app,
+  drivers,
+  onState,
+}: {
+  app: AppState;
+  drivers: VulkanDriver[];
+  onState: (s: AppsState) => void;
+}) {
+  const [error, setError] = useState<string | null>(null);
+  const [working, setWorking] = useState(false);
+  const choose = async (driver: string) => {
+    setWorking(true);
+    setError(null);
+    try {
+      const result = await setAppDriver(app.id, driver);
+      onState(result.state);
+      setError(result.error);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setWorking(false);
+    }
+  };
+  return (
+    <>
+      <DropdownItem
+        label="Graphics driver (experimental)"
+        description={
+          working
+            ? "Setting up the driver…"
+            : "From the app's next start. May be faster or slower depending on the game. In an emulator, pick the system driver. It may have to prepare its shaders again after a change."
+        }
+        bottomSeparator="none"
+        disabled={working}
+        rgOptions={[
+          { data: "", label: "Default" },
+          ...drivers.map((driver) => ({ data: driver.id, label: driver.name })),
+        ]}
+        selectedOption={app.driver}
+        onChange={(option) => choose(option.data)}
+      />
+      {error && <div style={{ ...note, color: "#ff6b6b" }}>{`⚠ ${error}`}</div>}
+    </>
+  );
+}
+
 function statusText(app: AppState): string {
   if (app.error) return `⚠ ${app.error}`;
   if (app.status === "missing") return "Not downloaded";
@@ -442,12 +492,14 @@ function AppDetailsModal({
   app: initial,
   defaultDir,
   compatTools,
+  drivers,
   onState,
 }: {
   closeModal?: () => void;
   app: AppState;
   defaultDir: string;
   compatTools: CompatTool[];
+  drivers: VulkanDriver[];
   onState: (s: AppsState) => void;
 }) {
   const [app, setApp] = useState(initial);
@@ -523,6 +575,9 @@ function AppDetailsModal({
             onChange={async (value) => apply(await setAppSecondScreen(app.id, value))}
           />
         )}
+        {app.compat_tool === LEPTON14_TOOL && drivers.length > 0 && (
+          <DriverField app={app} drivers={drivers} onState={apply} />
+        )}
         {inSteam ? (
           <Field focusable label="Steam" bottomSeparator="none">
             In library
@@ -581,12 +636,14 @@ function AppRow({
   progress,
   defaultDir,
   compatTools,
+  drivers,
   onState,
 }: {
   app: AppState;
   progress: Progress | null;
   defaultDir: string;
   compatTools: CompatTool[];
+  drivers: VulkanDriver[];
   onState: (s: AppsState) => void;
 }) {
   const active = isActive(progress);
@@ -601,7 +658,15 @@ function AppRow({
         label={app.name}
         status={statusText(app)}
         onToggle={() =>
-          showModal(<AppDetailsModal app={app} defaultDir={defaultDir} compatTools={compatTools} onState={onState} />)
+          showModal(
+            <AppDetailsModal
+              app={app}
+              defaultDir={defaultDir}
+              compatTools={compatTools}
+              drivers={drivers}
+              onState={onState}
+            />,
+          )
         }
         progress={progress}
         active={active}
@@ -638,6 +703,7 @@ export function AppsSection({
           progress={progress[app.key] ?? null}
           defaultDir={state.default_dir}
           compatTools={state.compat_tools}
+          drivers={state.drivers}
           onState={onState}
         />
       ))}

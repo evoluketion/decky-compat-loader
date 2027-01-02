@@ -54,6 +54,10 @@ class VersionKeyTest(unittest.TestCase):
     def test_orders_equal_length_tuples(self):
         self.assertEqual(version_key("1.2.3"), (1, 2, 3))
 
+    def test_experimental_comes_before_its_release(self):
+        ordered = ["0.4.9", "0.5.0-experimental.1", "0.5.0-experimental.2", "0.5.0-experimental.10", "0.5.0", "0.5.1"]
+        self.assertEqual(sorted(reversed(ordered), key=version_key), ordered)
+
 
 class RepoFromUrlTest(unittest.TestCase):
     def test_plain_owner_repo(self):
@@ -144,6 +148,17 @@ class PickSelfReleaseTest(unittest.TestCase):
     def test_picks_newest_stable(self):
         picked = pick_self_release(self.releases, "decky-compat-loader")
         self.assertEqual(picked["version"], "1.2.0")
+
+    def test_experimental_only_for_an_experimental_plugin(self):
+        name = "decky-compat-loader"
+        # the second one was published without marking it as a pre-release
+        for number, marked in ((1, True), (2, False)):
+            tag = f"v1.4.0-experimental.{number}"
+            self.releases.append(release(tag, [f"{name}-{tag}.zip"], prerelease=marked))
+        self.assertEqual(pick_self_release(self.releases, name)["version"], "1.2.0")
+        self.assertEqual(pick_self_release(self.releases, name, True)["version"], "1.4.0-experimental.2")
+        self.releases.append(release("v1.4.0", [f"{name}-v1.4.0.zip"]))
+        self.assertEqual(pick_self_release(self.releases, name, True)["version"], "1.4.0")
 
     def test_reads_digest(self):
         self.releases[1]["assets"][0]["digest"] = "sha256:" + "d" * 64

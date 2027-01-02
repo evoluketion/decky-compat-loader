@@ -1,10 +1,14 @@
 import asyncio
+import hashlib
 import importlib
+import io
+import json
 import logging
 import sys
 import tempfile
 import types
 import unittest
+import zipfile
 from pathlib import Path
 from unittest import mock
 
@@ -165,6 +169,64 @@ class UpdateChecks(unittest.TestCase):
         self.plugin._install, self.plugin.get_state = mock.AsyncMock(), mock.AsyncMock()
         asyncio.run(self.plugin.install_all(["proton", app, "app:gone", "proton"]))
         self.assertEqual(list(self.plugin.jobs), ["proton", app])
+
+    def driver_setup(self, archive, status=200):
+        """An app, a tool that lists one driver, and a server that answers with the archive"""
+        home = Path(self.main.HOME)
+        library = b"new driver"
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, "w") as file:
+            file.writestr("a.so", library)
+        good = out.getvalue()
+        tool = self.main.proton_dir(home) / self.main.LEPTON14_FOLDER
+        tool.mkdir(parents=True)
+        (tool / "vulkan-dispatcher.so").touch()
+        (tool / "tested-drivers.json").write_text(json.dumps([{
+            "id": "turnipz", "name": "TurnipZ", "version": "0.6.0", "page": "https://x.test", "library": "a.so",
+            "url": "https://x.test/a.zip", "sha256": hashlib.sha256(good).hexdigest(),
+            "library_sha256": hashlib.sha256(library).hexdigest()}]))
+        self.plugin.settings["apps"] = {"aa": {"name": "App", "dir": str(home / "App")}}
+        self.plugin.driver_lock = asyncio.Lock()
+        self.plugin.get_apps_state = mock.AsyncMock(return_value={})
+        response = mock.MagicMock(status=status)
+        response.read = mock.AsyncMock(return_value=archive or good)
+        get = mock.MagicMock()
+        get.return_value.__aenter__ = mock.AsyncMock(return_value=response)
+        get.return_value.__aexit__ = mock.AsyncMock(return_value=False)
+        session = self.main.aiohttp.ClientSession.return_value
+        session.__aenter__ = mock.AsyncMock(return_value=mock.MagicMock(get=get))
+        session.__aexit__ = mock.AsyncMock(return_value=False)
+        return get, home / ".local/share/lepton14-dcl/drivers/turnipz"
+
+    def test_a_driver_is_downloaded_once(self):
+        get, folder = self.driver_setup(None)
+        app = self.plugin.settings["apps"]["aa"]
+
+        async def steps():
+            for driver in ("turnipz", "", "turnipz"):
+                self.assertIsNone((await self.plugin.set_app_driver("aa", driver))["error"])
+                self.assertEqual(self.plugin._driver(app), driver)
+            get.assert_called_once()
+            # the tool was updated, and lists another version
+            (folder / "driver.json").write_text("{}")
+            await self.plugin._update_drivers()
+            self.assertEqual(get.call_count, 2)
+            self.assertIn("support", (await self.plugin.set_app_driver("aa", "other"))["error"])
+            self.assertEqual(self.plugin._driver(app), "turnipz")
+
+        asyncio.run(steps())
+        self.assertEqual((folder / "driver.so").read_bytes(), b"new driver")
+
+    def test_a_wrong_or_missing_download_changes_nothing(self):
+        get, folder = self.driver_setup(b"something else")
+        result = asyncio.run(self.plugin.set_app_driver("aa", "turnipz"))
+        self.assertIn("isn't the file this was tested with", result["error"])
+        get.return_value.__aenter__.return_value.status = 404
+        self.plugin.driver_lock = asyncio.Lock()
+        result = asyncio.run(self.plugin.set_app_driver("aa", "turnipz"))
+        self.assertIn("no longer available", result["error"])
+        self.assertFalse(folder.exists())
+        self.assertEqual(self.plugin._driver(self.plugin.settings["apps"]["aa"]), "")
 
 
 if __name__ == "__main__":
