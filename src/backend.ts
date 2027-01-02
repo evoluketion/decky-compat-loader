@@ -80,6 +80,8 @@ export const checkUpdates = () => call<[], State>("check_updates");
 export const setAllowPrerelease = (key: ComponentKey, value: boolean) =>
   call<[ComponentKey, boolean], State>("set_allow_prerelease", key, value);
 export const install = (key: ComponentKey) => call<[ComponentKey], State>("install", key);
+// component and app keys
+export const installAll = (keys: string[]) => call<[string[]], State>("install_all", keys);
 export const removeOldVersions = (key: ComponentKey) =>
   call<[ComponentKey], State>("remove_old_versions", key);
 export const setLeptonWallpaper = (choice: Wallpaper) => call<[Wallpaper], State>("set_lepton_wallpaper", choice);
