@@ -89,7 +89,7 @@ function ComponentRow({
 }) {
   const { latest, prerequisite } = state;
   const old = state.installed.slice(1);
-  const active = isActive(state.busy, progress);
+  const active = isActive(progress);
   // a tool that names its tested Lepton 14 build offers to download that instead of Steam's current one
   const lepton = state.lepton && state.lepton.state !== "unmanaged" ? state.lepton : null;
   const needsPrerequisite = !lepton && prerequisite && !prerequisite.installed;

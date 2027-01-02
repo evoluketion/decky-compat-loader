@@ -88,7 +88,7 @@ export async function downloadTestedLepton(lepton: LeptonState, onState: (s: Sta
     : 0;
   let before = 0;
   let poll: ReturnType<typeof setInterval> | undefined;
-  setStage({ stage: "downloading", done: 0, total });
+  setStage({ stage: "connecting", done: 0, total: 0 });
   try {
     onState(await leptonDownloadStarted());
     const folders: string[] = [];
@@ -100,7 +100,7 @@ export async function downloadTestedLepton(lepton: LeptonState, onState: (s: Sta
         poll = setInterval(async () => {
           const written = Math.min(await leptonDownloadProgress(depot), size || Infinity);
           // a reply that arrives after this depot finished must not move the bar
-          if (current === depot && stage?.stage === "downloading") {
+          if (current === depot && base + written > 0) {
             setStage({ stage: "downloading", done: base + written, total });
           }
         }, POLL_MS);

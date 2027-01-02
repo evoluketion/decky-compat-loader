@@ -140,6 +140,23 @@ class UpdateChecks(unittest.TestCase):
         self.assertTrue(found["Beta"][0])
         self.assertEqual(found["Beta"][1]["tag"], "v1")
 
+    def test_an_install_shows_before_the_server_answers(self):
+        key = self.main.PROTON.key
+        self.plugin.latest[key] = {"tag": "v1"}
+        self.plugin.jobs, self.plugin.progress, self.plugin.cancel = {}, {}, set()
+
+        async def start():
+            self.plugin._install = mock.AsyncMock(side_effect=asyncio.Event().wait)
+            await asyncio.gather(self.plugin._start_install(key), self.plugin._start_install(key))
+            await asyncio.sleep(0)
+            self.plugin._install.assert_called_once()
+            self.plugin.jobs[key].cancel()
+
+        asyncio.run(start())
+        connecting = {"stage": "connecting", "done": 0, "total": 0}
+        self.assertEqual(self.plugin.progress[key], connecting)
+        self.main.decky.emit.assert_awaited_once_with("dd_progress", key, connecting)
+
 
 if __name__ == "__main__":
     unittest.main()

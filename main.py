@@ -541,6 +541,8 @@ class Plugin:
         self.errors[key] = None
         self.cancel.discard(key)
         self.jobs[key] = asyncio.get_running_loop().create_task(self._install(key, release))
+        # the first download progress only comes with the first data, which can take a while
+        await self._report(key, "connecting")
 
     async def remove_old_versions(self, key):
         if key != PROTON.key or key in self.jobs:
