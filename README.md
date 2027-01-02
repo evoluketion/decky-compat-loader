@@ -72,6 +72,9 @@ it, keeping the app's data. The newest release by publish date counts as the lat
 checked against the SHA-256 GitHub publishes for each release file. GitLab, Gitea and Forgejo publish
 none, so those downloads are only checked to be a valid APK.
 
+Pre-releases are skipped unless "Allow pre-releases" is on, either when adding the app or later in its
+settings. A repository that only publishes pre-releases needs it.
+
 GitLab doesn't mark pre-releases, so a release there counts as one when its tag has a word such as
 `alpha`, `beta`, `rc` or `nightly` in it. Its APKs have to be links in the release's assets, not only in
 the release notes, and the links have to be `https`.
