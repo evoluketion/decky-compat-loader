@@ -20,7 +20,7 @@ export interface Installed {
 }
 
 export interface Progress {
-  stage: "downloading" | "verifying" | "installing" | "done" | "cancelled" | "error";
+  stage: "connecting" | "downloading" | "verifying" | "installing" | "done" | "cancelled" | "error";
   done: number;
   total: number;
 }

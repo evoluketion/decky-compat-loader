@@ -589,7 +589,7 @@ function AppRow({
   compatTools: CompatTool[];
   onState: (s: AppsState) => void;
 }) {
-  const active = isActive(app.busy, progress);
+  const active = isActive(progress);
 
   let action = "Reinstall";
   if (app.status === "missing") action = "Install";

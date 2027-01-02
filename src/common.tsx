@@ -4,6 +4,7 @@ import { Progress } from "./backend";
 export const mb = (bytes: number) => `${(bytes / 1048576).toFixed(0)} MB`;
 
 export const STAGE_TEXT: Record<Progress["stage"], string> = {
+  connecting: "Connecting",
   downloading: "Downloading",
   verifying: "Verifying checksum",
   installing: "Extracting and installing",
@@ -17,8 +18,9 @@ export const indent = { paddingLeft: "12px", marginBottom: "8px" };
 const actionButton = { width: "108px", minWidth: 0, flex: "0 0 auto", padding: "6px 8px" };
 const ellipsis = { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } as const;
 
-export const isActive = (busy: boolean, progress: Progress | null) =>
-  busy && !!progress && !["done", "cancelled", "error"].includes(progress.stage);
+// only the stage counts: a state's `busy` comes with the reply to the button press, after the first progress
+export const isActive = (progress: Progress | null) =>
+  !!progress && !["done", "cancelled", "error"].includes(progress.stage);
 
 /**
  * The name opens the row's settings (inline when `expanded` is given, otherwise in a popup); the button beside it
