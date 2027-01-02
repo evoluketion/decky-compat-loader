@@ -53,11 +53,18 @@ OLD_LEPTON14_FOLDER = "lepton14_armada"
 LEPTON14_BASE_APPID = 5181730
 
 TURNIP_FOLDER = re.compile(r"^DD\.Turnip\.v(.+)$")
+# In this project's own versions, such as 0.5.0-experimental.1: built from a branch, before 0.5.0.
+EXPERIMENTAL = "-experimental."
 SAFE_NAME = re.compile(r"^[^/:.\x00][^/:\x00]{0,99}$")
 
 
 def version_key(version):
-    return tuple(int(n) for n in re.findall(r"\d+", version or ""))
+    base, experimental, build = (version or "").partition(EXPERIMENTAL)
+    key = tuple(int(n) for n in re.findall(r"\d+", base))
+    if not experimental or not key:
+        return key
+    # 0.5.0-experimental.2 comes after 0.4.9 and before 0.5.0
+    return (*key[:-1], key[-1] - 0.5, *version_key(build))
 
 
 def display_version(component, tag):
@@ -179,16 +186,20 @@ def repo_from_url(url):
     return match.group(1) if match else None
 
 
-def pick_self_release(releases, package_name):
-    """The newest stable release carrying this plugin's <package name>-v<version>.zip."""
-    pattern = re.compile(rf"^{re.escape(package_name)}-v(\d+\.\d+\.\d+)\.zip$")
+def pick_self_release(releases, package_name, allow_prerelease=False):
+    """The newest release carrying this plugin's <package name>-v<version>.zip. An experimental one counts as
+    a pre-release even if it isn't marked as one."""
+    pattern = re.compile(
+        rf"^{re.escape(package_name)}-v(\d+\.\d+\.\d+(?:{re.escape(EXPERIMENTAL)}\d+)?)\.zip$")
     best = None
     for release in releases:
-        if release.get("draft") or release.get("prerelease"):
+        if release.get("draft"):
             continue
         for asset in release.get("assets") or []:
             match = pattern.match(asset.get("name", ""))
             if not match:
+                continue
+            if (release.get("prerelease") or EXPERIMENTAL in match.group(1)) and not allow_prerelease:
                 continue
             digest = asset.get("digest") or ""
             candidate = {

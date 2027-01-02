@@ -8,7 +8,6 @@ import {
   PanelSectionRow,
   ToggleField,
   showModal,
-  staticClasses,
 } from "@decky/ui";
 import { useCallback, useEffect, useState } from "react";
 import manifest from "@decky/manifest";
@@ -41,6 +40,7 @@ import {
 import { ProgressRow, RowHeader, indent, isActive, mb } from "./common";
 import { restartQueue } from "./restart";
 import { showUpdate } from "./notes";
+import { TitleView } from "./settings";
 import { downloadStage, downloadTestedLepton, onDownloadStage, renameLeptonTool } from "./lepton";
 
 const CHECK_INTERVAL_MS = 10 * 60 * 1000;
@@ -573,7 +573,7 @@ export default definePlugin(() => {
 
   return {
     name: manifest.name,
-    titleView: <div className={staticClasses.Title}>{manifest.name}</div>,
+    titleView: <TitleView />,
     content: <Content />,
     icon: (
       <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none"

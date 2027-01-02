@@ -166,6 +166,33 @@ class UpdateChecks(unittest.TestCase):
         asyncio.run(self.plugin.install_all(["proton", app, "app:gone", "proton"]))
         self.assertEqual(list(self.plugin.jobs), ["proton", app])
 
+    def test_the_plugin_offers_pre_releases_of_itself_when_allowed(self):
+        del self.plugin._check_self
+        self.plugin.package_name, self.plugin.self_repo = "dcl", "a/b"
+        self.plugin.self_latest = self.plugin.self_error = None
+        self.plugin.settings = self.plugin._load_settings()
+        self.plugin._fetch_releases = mock.AsyncMock(return_value=[
+            {"tag_name": tag, "prerelease": "-" in tag,
+             "assets": [{"name": f"dcl-{tag}.zip", "browser_download_url": "https://x.test/a.zip"}]}
+            for tag in ("v0.9.5", "v0.10.0-experimental.2")])
+
+        async def steps():
+            # starts on only in an experimental version
+            for version, allowed in (("0.9.5", False), ("0.10.0-experimental.1", True)):
+                self.plugin.version = version
+                state = await self.plugin.check_self_update()
+                self.assertEqual((state["allow_prerelease"], state["update_available"]), (allowed, allowed))
+            self.assertFalse((await self.plugin.set_self_prerelease(False))["update_available"])
+            self.plugin.version = "0.9.5"
+            state = await self.plugin.set_self_prerelease(True)
+            self.assertEqual(state["latest"]["version"], "0.10.0-experimental.2")
+            self.assertTrue(state["update_available"])
+            self.assertIs(self.plugin._load_settings()["self_prerelease"], True)
+            self.plugin._fetch_releases.side_effect = self.main.RateLimited("paused")
+            self.assertFalse((await self.plugin.set_self_prerelease(False))["update_available"])
+
+        asyncio.run(steps())
+
 
 if __name__ == "__main__":
     unittest.main()

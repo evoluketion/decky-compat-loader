@@ -14,6 +14,7 @@ import decky
 from decky_compat import apps, check_cache, lepton_lock, lepton_rename, lepton_screen, lepton_wallpaper, release_notes
 from decky_compat.components import (
     COMPONENTS,
+    EXPERIMENTAL,
     LEPTON14,
     LEPTON14_BASE_APPID,
     LEPTON14_FOLDER,
@@ -125,6 +126,7 @@ class Plugin:
     def _load_settings(self):
         defaults = {
             "allow_prerelease": {key: False for key in COMPONENTS},
+            "self_prerelease": None,
             "notified": {},
             "android_dir": os.path.join(HOME, "roms", "android"),
             "apps": {},
@@ -133,6 +135,8 @@ class Plugin:
             data = json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
             defaults["allow_prerelease"].update(
                 {k: bool(v) for k, v in data.get("allow_prerelease", {}).items() if k in COMPONENTS})
+            if isinstance(data.get("self_prerelease"), bool):
+                defaults["self_prerelease"] = data["self_prerelease"]
             defaults["notified"].update(
                 {k: str(v) for k, v in data.get("notified", {}).items()
                  if k in COMPONENTS or k in (SELF_KEY, LEPTON_UNTESTED_KEY) or k.startswith(APP_PREFIX)})
@@ -363,8 +367,23 @@ class Plugin:
             "latest": latest,
             "update_available": bool(latest and self.version) and (
                 version_key(latest["version"]) > version_key(self.version)),
+            "allow_prerelease": self._self_prerelease(),
             "error": self.self_error,
         }
+
+    def _self_prerelease(self):
+        """Whether the plugin offers pre-releases of itself: until someone chooses, only if it is an experimental one."""
+        chosen = self.settings.get("self_prerelease")
+        return EXPERIMENTAL in (self.version or "") if chosen is None else chosen
+
+    async def set_self_prerelease(self, value):
+        self.settings["self_prerelease"] = bool(value)
+        await asyncio.to_thread(self._save_settings)
+        # if the check fails, don't keep offering what was just turned off
+        self.self_latest = None
+        state = await self.check_self_update()
+        await decky.emit("dd_state_changed", SELF_KEY)
+        return state
 
     async def get_self_state(self):
         return self._self_state()
@@ -377,7 +396,8 @@ class Plugin:
         if not self._self_state()["enabled"]:
             return True
         try:
-            self.self_latest = pick_self_release(await self._fetch_releases(self.self_repo), self.package_name)
+            self.self_latest = pick_self_release(
+                await self._fetch_releases(self.self_repo), self.package_name, self._self_prerelease())
             self.self_error = None
             self._save_checks()
             return True
@@ -460,7 +480,8 @@ class Plugin:
         if key == SELF_KEY:
             latest = self.self_latest
             return latest and (self.self_repo, COMPONENT_RELEASES, self.version, latest, lambda releases: (
-                release_notes.versioned(releases, release_notes.SELF_TAG, self.version, latest["tag"])))
+                release_notes.versioned(releases, release_notes.SELF_TAG, self.version, latest["tag"],
+                                        self._self_prerelease())))
         latest = self.latest.get(key)
         if not latest:
             return None
